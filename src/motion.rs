@@ -3,9 +3,11 @@
 use crate::theme::{Easing, MotionSettings, Theme};
 use egui::{Context, Id, Response, Vec2};
 
+mod overscroll;
 mod physics;
 mod track;
 
+pub use overscroll::SpringOverscroll;
 pub use physics::{Decay, Spring, rubber_band, tracking_alpha};
 pub use track::{MotionSample, MotionSpec, MotionTrack, MotionValue, Tween};
 
@@ -277,7 +279,9 @@ pub fn reset(ctx: &Context, id: Id) {
 
 /// Shared spatial feedback for controls. A quick tap still gets enough time
 /// to deform the surface before the same spring carries it back.
-pub(crate) fn press(ctx: &Context, id: Id, held: bool, clicked: bool, theme: &Theme) -> f32 {
+/// Call with a stable ID, the current press state, and that frame's activation.
+/// Use the result with [`press_scale`] or [`press_shape`] for custom paint.
+pub fn press(ctx: &Context, id: Id, held: bool, clicked: bool, theme: &Theme) -> f32 {
     let spring = id.with("press-spring");
     let pulse = id.with("press-pulse");
     let now = ctx.input(|input| input.time);
@@ -327,7 +331,7 @@ fn fractional_press_radius(rest: f32, limit: f32, amount: f32) -> f32 {
 }
 
 /// Use egui's own rounded-rectangle path with subpixel corners while pressed.
-pub(crate) fn press_shape(rect: egui::epaint::RectShape, amount: f32) -> egui::Shape {
+pub fn press_shape(rect: egui::epaint::RectShape, amount: f32) -> egui::Shape {
     if amount <= 0.001 || rect.corner_radius == egui::CornerRadius::ZERO {
         return rect.into();
     }

@@ -5,17 +5,17 @@ use crate::Theme;
 use crate::motion::{MotionSpec, MotionTrack, MotionValue, SpringPreset};
 use egui::{Color32, Context, Id, Painter, Rect, Response, epaint::CornerRadiusF32};
 
-pub use paint::SharedElementSnapshot;
+pub use paint::RelaySnapshot;
 
 /// One end of a transition, in viewport coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SharedElementEndpoint {
+pub struct RelayEndpoint {
     pub rect: Rect,
     pub corners: CornerRadiusF32,
     pub fill: Color32,
 }
 
-impl SharedElementEndpoint {
+impl RelayEndpoint {
     pub fn new(rect: Rect, corners: impl Into<CornerRadiusF32>, fill: Color32) -> Self {
         Self {
             rect,
@@ -76,7 +76,7 @@ impl SharedElementEndpoint {
 
 /// Which live endpoint should take over when motion settles.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SharedElementSide {
+pub enum RelaySide {
     #[default]
     Source,
     Destination,
@@ -84,8 +84,8 @@ pub enum SharedElementSide {
 
 /// Sample either an animated destination or a directly controlled gesture.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SharedElementDrive {
-    SettleTo(SharedElementSide),
+pub enum RelayDrive {
+    SettleTo(RelaySide),
     /// Fraction along the path and velocity in fractions per second.
     Follow {
         progress: f32,
@@ -95,7 +95,7 @@ pub enum SharedElementDrive {
 
 /// How the two contents exchange visibility inside the moving surface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SharedElementFade {
+pub enum RelayFade {
     #[default]
     Through,
     Cross,
@@ -103,27 +103,27 @@ pub enum SharedElementFade {
 
 /// Uniform scale to preserve the aspect of text, icons and images.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SharedElementFit {
+pub enum RelayFit {
     #[default]
     Contain,
     Cover,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SharedElementStyle {
+pub struct RelayStyle {
     pub spring: SpringPreset,
-    pub fade: SharedElementFade,
-    pub fit: SharedElementFit,
+    pub fade: RelayFade,
+    pub fit: RelayFit,
     /// Color at the destination. The scrim is transparent at the source.
     pub scrim: Color32,
 }
 
-impl Default for SharedElementStyle {
+impl Default for RelayStyle {
     fn default() -> Self {
         Self {
             spring: SpringPreset::Smooth,
-            fade: SharedElementFade::Through,
-            fit: SharedElementFit::Contain,
+            fade: RelayFade::Through,
+            fit: RelayFit::Contain,
             scrim: Color32::TRANSPARENT,
         }
     }
@@ -131,7 +131,7 @@ impl Default for SharedElementStyle {
 
 /// Geometry and compositing values for the current frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SharedElementPose {
+pub struct RelayPose {
     pub rect: Rect,
     pub corners: CornerRadiusF32,
     pub fill: Color32,
@@ -141,7 +141,7 @@ pub struct SharedElementPose {
     /// Opacity for source and destination content, respectively.
     pub opacity: [f32; 2],
     /// Present when the caller can replace the traveling paint with a live widget.
-    pub settled: Option<SharedElementSide>,
+    pub settled: Option<RelaySide>,
 }
 
 /// A viewport-local track addressed by an application-owned stable ID.
@@ -150,20 +150,20 @@ pub struct SharedElementPose {
 /// visible progress, and a subsequent spring inherits its release velocity.
 /// Use separate IDs for transitions that can run at the same time.
 #[derive(Clone, Copy, Debug)]
-pub struct SharedElementTransition {
+pub struct Relay {
     id: Id,
-    style: SharedElementStyle,
+    style: RelayStyle,
 }
 
-impl SharedElementTransition {
+impl Relay {
     pub fn new(id: Id) -> Self {
         Self {
             id,
-            style: SharedElementStyle::default(),
+            style: RelayStyle::default(),
         }
     }
 
-    pub fn style(mut self, style: SharedElementStyle) -> Self {
+    pub fn style(mut self, style: RelayStyle) -> Self {
         self.style = style;
         self
     }
@@ -174,15 +174,15 @@ impl SharedElementTransition {
         self,
         ctx: &Context,
         theme: &Theme,
-        source: SharedElementEndpoint,
-        destination: SharedElementEndpoint,
-        drive: SharedElementDrive,
-    ) -> Option<SharedElementPose> {
+        source: RelayEndpoint,
+        destination: RelayEndpoint,
+        drive: RelayDrive,
+    ) -> Option<RelayPose> {
         let from = source.channels(0.0)?;
         let to = destination.channels(1.0)?;
         let track = self.track(ctx, theme);
         let (channels, velocity, settled) = match drive {
-            SharedElementDrive::Follow { progress, velocity } => {
+            RelayDrive::Follow { progress, velocity } => {
                 let progress = if progress.is_finite() {
                     f64::from(progress.clamp(0.0, 1.0))
                 } else {
@@ -203,12 +203,8 @@ impl SharedElementTransition {
                 track.follow(channels, phases.map(|delta| velocity * delta));
                 (channels, velocity, None)
             }
-            SharedElementDrive::SettleTo(side) => {
-                let target = if side == SharedElementSide::Source {
-                    from
-                } else {
-                    to
-                };
+            RelayDrive::SettleTo(side) => {
+                let target = if side == RelaySide::Source { from } else { to };
                 let spec = MotionSpec::Spring(self.style.spring.spring(theme.motion));
                 let sample = track.sample_with_rest(from, target, spec, |current, target| {
                     current[0] == target[0]
@@ -242,12 +238,7 @@ impl SharedElementTransition {
     /// recapture snapshots when the contents change. Keep input and focus in
     /// the live endpoint UIs, and use a separate response to handle scrubbing.
     /// Pass the same snapshot twice to keep one shared image or icon at full opacity.
-    pub fn paint(
-        self,
-        painter: &Painter,
-        pose: SharedElementPose,
-        content: [Option<&SharedElementSnapshot>; 2],
-    ) {
+    pub fn paint(self, painter: &Painter, pose: RelayPose, content: [Option<&RelaySnapshot>; 2]) {
         paint::paint(painter, self.style, pose, content);
     }
 
@@ -259,10 +250,10 @@ impl SharedElementTransition {
         self,
         Channels([progress, x, y, width, height, nw, ne, se, sw]): Channels,
         velocity: f64,
-        settled: Option<SharedElementSide>,
+        settled: Option<RelaySide>,
         from: Color32,
         to: Color32,
-    ) -> SharedElementPose {
+    ) -> RelayPose {
         let rect = Rect::from_center_size(
             egui::pos2(x as f32, y as f32),
             egui::vec2((width as f32).max(0.1), (height as f32).max(0.1)),
@@ -278,16 +269,16 @@ impl SharedElementTransition {
         );
         let progress = (progress as f32).clamp(0.0, 1.0);
         let opacity = match self.style.fade {
-            SharedElementFade::Through => [
+            RelayFade::Through => [
                 1.0 - blend(progress, 0.06, 0.42),
                 blend(progress, 0.48, 0.88),
             ],
-            SharedElementFade::Cross => {
+            RelayFade::Cross => {
                 let t = blend(progress, 0.12, 0.84);
                 [1.0 - t, t]
             }
         };
-        SharedElementPose {
+        RelayPose {
             rect,
             corners,
             fill: from.lerp_to_gamma(to, progress),

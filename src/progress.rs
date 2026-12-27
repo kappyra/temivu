@@ -120,52 +120,60 @@ impl<'a> Progress<'a> {
             info.value = self.value.map(|value| f64::from((value * 100.0).round()));
             info
         });
-        if ui.is_rect_visible(rect) {
-            let radius = (self.thickness / 2.0).round() as u8;
-            ui.painter().rect_filled(rect, radius, self.theme.muted);
-            let (start, end) = if let Some(value) = self.value {
-                let displayed = if self.motion == Motion::Disabled {
-                    crate::motion::reset(ui.ctx(), response.id.with("progress-fill"));
-                    value
-                } else {
-                    crate::motion::animate_f32(
-                        ui.ctx(),
-                        response.id.with("progress-fill"),
-                        value,
-                        value,
-                        self.theme,
-                    )
-                };
-                (0.0, displayed.clamp(0.0, 1.0))
-            } else if let Some(phase) =
-                (self.motion == Motion::Enabled && ui.style().animation_time > 0.0 && width > 0.0)
-                    .then(|| {
-                        crate::motion::cycle(
-                            ui.ctx(),
-                            self.theme.motion,
-                            1.5 * f64::from(self.theme.motion.normal_scale().clamp(0.25, 4.0)),
-                            2.0 / 3.0,
-                        )
-                    })
-                    .flatten()
-            {
-                let start = (-0.4 + 1.4 * (phase * 1.5).min(1.0)).clamp(-0.4, 1.0);
-                (start.max(0.0), (start + 0.4).min(1.0))
-            } else {
-                (0.0, 0.4)
-            };
-            if end > start {
-                let rtl = ui.layout().prefer_right_to_left();
-                let left = if rtl { 1.0 - end } else { start };
-                let right = if rtl { 1.0 - start } else { end };
-                let fill = Rect::from_min_max(
-                    Pos2::new(rect.left() + width * left, rect.top()),
-                    Pos2::new(rect.left() + width * right, rect.bottom()),
-                );
-                ui.painter().rect_filled(fill, radius, self.theme.primary);
-            }
-        }
+        self.paint(ui, rect, response.id);
         response
+    }
+
+    /// Paint in caller-managed bounds. Use a stable ID for the fill animation.
+    /// Custom widget layout and accessibility metadata remain with the caller.
+    pub fn paint(&self, ui: &Ui, rect: Rect, id: egui::Id) {
+        if !rect.is_finite() || !rect.is_positive() || !ui.is_rect_visible(rect) {
+            return;
+        }
+        let width = rect.width();
+        let radius = (rect.height() / 2.0).round() as u8;
+        ui.painter().rect_filled(rect, radius, self.theme.muted);
+        let (start, end) = if let Some(value) = self.value {
+            let displayed = if self.motion == Motion::Disabled {
+                crate::motion::reset(ui.ctx(), id.with("progress-fill"));
+                value
+            } else {
+                crate::motion::animate_f32(
+                    ui.ctx(),
+                    id.with("progress-fill"),
+                    value,
+                    value,
+                    self.theme,
+                )
+            };
+            (0.0, displayed.clamp(0.0, 1.0))
+        } else if let Some(phase) =
+            (self.motion == Motion::Enabled && ui.style().animation_time > 0.0 && width > 0.0)
+                .then(|| {
+                    crate::motion::cycle(
+                        ui.ctx(),
+                        self.theme.motion,
+                        1.5 * f64::from(self.theme.motion.normal_scale().clamp(0.25, 4.0)),
+                        2.0 / 3.0,
+                    )
+                })
+                .flatten()
+        {
+            let start = (-0.4 + 1.4 * (phase * 1.5).min(1.0)).clamp(-0.4, 1.0);
+            (start.max(0.0), (start + 0.4).min(1.0))
+        } else {
+            (0.0, 0.4)
+        };
+        if end > start {
+            let rtl = ui.layout().prefer_right_to_left();
+            let left = if rtl { 1.0 - end } else { start };
+            let right = if rtl { 1.0 - start } else { end };
+            let fill = Rect::from_min_max(
+                Pos2::new(rect.left() + width * left, rect.top()),
+                Pos2::new(rect.left() + width * right, rect.bottom()),
+            );
+            ui.painter().rect_filled(fill, radius, self.theme.primary);
+        }
     }
 }
 
@@ -264,7 +272,6 @@ impl<'a> CircularProgress<'a> {
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
-        use std::f32::consts::{FRAC_PI_2, TAU};
         let size = self
             .diameter
             .unwrap_or_else(|| self.size.points(self.touch));
@@ -275,9 +282,19 @@ impl<'a> CircularProgress<'a> {
             info.value = self.value.map(|value| f64::from((value * 100.0).round()));
             info
         });
-        if !ui.is_rect_visible(rect) {
-            return response;
+        self.paint(ui, rect, response.id);
+        response
+    }
+
+    /// Paint within the largest centered square in `rect`.
+    /// Use a stable ID per loading clock, including when resuming after a seek.
+    pub fn paint(&self, ui: &Ui, rect: Rect, id: egui::Id) {
+        use std::f32::consts::{FRAC_PI_2, TAU};
+        let size = rect.size().min_elem();
+        if !rect.is_finite() || !size.is_finite() || size < 1.0 || !ui.is_rect_visible(rect) {
+            return;
         }
+        let rect = Rect::from_center_size(rect.center(), Vec2::splat(size));
         if self.value.is_none()
             && let CircularLoading::LuminousDots(style) = self.loading
         {
@@ -287,14 +304,14 @@ impl<'a> CircularProgress<'a> {
                 && self.theme.motion.animations_enabled(ui.ctx())
                 && ui.style().animation_time > 0.0
             {
-                spinner::Frame::animate(ui, response.id, style, self.theme.motion)
+                spinner::Frame::animate(ui, id, style, self.theme.motion)
             } else {
                 spinner::Frame::fixed(0.018)
             };
             pose.paint(ui.painter(), rect, style, self.theme.foreground);
-            return response;
+            return;
         }
-        let thickness = (size * 0.10).clamp(1.5, 9.0);
+        let thickness = (size * 0.10).clamp(1.5, 9.0).min(size);
         let radius = (size - thickness) / 2.0;
         let center = rect.center();
         let painter = ui.painter();
@@ -331,6 +348,5 @@ impl<'a> CircularProgress<'a> {
             painter.circle_filled(point(0.0), thickness / 2.0, stroke.color);
             painter.circle_filled(point(1.0), thickness / 2.0, stroke.color);
         }
-        response
     }
 }

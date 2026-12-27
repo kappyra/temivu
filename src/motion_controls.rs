@@ -225,8 +225,9 @@ fn label_width(ui: &Ui, theme: &Theme, labels: &[&str]) -> f32 {
         .fold(0.0, f32::max)
 }
 
-// Slide between discrete labels without animating the underlying value.
-fn label_reel(
+/// Paint a label that slides and crossfades when its value changes.
+/// Reuse an ID per label. The sign of `direction` determines its travel.
+pub fn label_reel(
     ui: &Ui,
     theme: &Theme,
     id: Id,
@@ -235,6 +236,15 @@ fn label_reel(
     color: Color32,
     direction: f32,
 ) {
+    if !rect.is_finite() || !rect.is_positive() || !ui.is_rect_visible(rect) {
+        return;
+    }
+    let direction = if direction.is_finite() {
+        direction.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    let id = id.with("label-reel");
     #[derive(Clone)]
     struct Reel {
         current: String,
@@ -717,11 +727,25 @@ pub fn direction_pad(ui: &mut Ui, theme: &Theme, labels: [&str; 4]) -> Option<Di
     clicked
 }
 
-// The two circular ends share straight tangents. The trailing end narrows
-// during travel and returns to the same capsule at either endpoint.
-fn search_surface(painter: &egui::Painter, rect: Rect, phase: f32, fill: Color32, stroke: Stroke) {
+/// Draw the capsule used for inline expansion, with a transient taper.
+/// A phase of zero or one produces an ordinary capsule.
+pub fn paint_tapered_capsule(
+    painter: &egui::Painter,
+    rect: Rect,
+    phase: f32,
+    fill: Color32,
+    stroke: Stroke,
+) {
     use egui::epaint::{PathShape, PathStroke};
 
+    if !phase.is_finite()
+        || !rect.is_finite()
+        || !rect.is_positive()
+        || !painter.clip_rect().intersects(rect)
+    {
+        return;
+    }
+    let phase = phase.clamp(0.0, 1.0);
     let radius = rect.size().min_elem() * 0.5;
     let taper = 4.0 * phase * (1.0 - phase);
     let leading = rect.left_center() + vec2(radius, 0.0);
@@ -820,7 +844,7 @@ pub fn search_box(
         1.0 + 0.5 * focus,
         mix(theme.border, theme.foreground, focus),
     );
-    search_surface(
+    paint_tapered_capsule(
         ui.painter(),
         drawn,
         if opening { expanded } else { 0.0 },

@@ -1,11 +1,11 @@
-use super::{SharedElementFit, SharedElementPose, SharedElementStyle};
+use super::{RelayFit, RelayPose, RelayStyle};
 use egui::emath::TSTransform;
 use egui::epaint::{ClippedShape, CornerRadiusF32, Mesh, PathShape, Primitive, Vertex};
 use egui::{Color32, Context, InnerResponse, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2};
 
 /// Reusable egui paint for a shared element. Keep any application textures
 /// alive until the transition has finished.
-pub struct SharedElementSnapshot {
+pub struct RelaySnapshot {
     bounds: Rect,
     pieces: Vec<PaintPiece>,
 }
@@ -16,7 +16,7 @@ struct PaintPiece {
     mesh: Mesh,
 }
 
-impl SharedElementSnapshot {
+impl RelaySnapshot {
     /// Prepare paint-only content in arbitrary source coordinates. Call during
     /// an egui frame, after any glyphs in the shapes have been laid out.
     pub fn from_shapes(
@@ -84,15 +84,15 @@ impl SharedElementSnapshot {
         Self { bounds, pieces }
     }
 
-    fn paint(&self, painter: &Painter, mask: &RoundedMask, fit: SharedElementFit, opacity: f32) {
+    fn paint(&self, painter: &Painter, mask: &RoundedMask, fit: RelayFit, opacity: f32) {
         if self.pieces.is_empty() || opacity <= 0.0 {
             return;
         }
         let rect = mask.rect;
         let ratio = rect.size() / self.bounds.size();
         let scale = match fit {
-            SharedElementFit::Contain => ratio.min_elem(),
-            SharedElementFit::Cover => ratio.max_elem(),
+            RelayFit::Contain => ratio.min_elem(),
+            RelayFit::Cover => ratio.max_elem(),
         };
         if !scale.is_finite() || scale <= 0.0 {
             return;
@@ -141,9 +141,9 @@ impl SharedElementSnapshot {
 
 pub(super) fn paint(
     painter: &Painter,
-    style: SharedElementStyle,
-    pose: SharedElementPose,
-    content: [Option<&SharedElementSnapshot>; 2],
+    style: RelayStyle,
+    pose: RelayPose,
+    content: [Option<&RelaySnapshot>; 2],
 ) {
     if !painter.is_visible()
         || !pose.rect.is_finite()

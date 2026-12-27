@@ -1,6 +1,6 @@
-# Shared element transitions
+# Relay shared-element transitions
 
-Use `SharedElementTransition` when a card, button, image or other widget should appear to become a dialog, popover, image viewer or panel. Open **Showcase → Overlays → Shared element** to try all four destinations. Toggle while the surface is moving, or drag it and release to settle toward either endpoint.
+Use `Relay` when a card, button, image or other widget should appear to become a dialog, popover, image viewer or panel. Open **Showcase → Overlays → Relay** to try all four destinations. Toggle while the surface is moving, or drag it and release to settle toward either endpoint. The original `SharedElement*` imports remain valid.
 
 ## References and design
 
@@ -17,8 +17,8 @@ Apple publishes sample code and API behavior for these transitions. Its framewor
 
 ```rust
 use temivu::{
-    SharedElementDrive, SharedElementEndpoint, SharedElementSide, SharedElementSnapshot,
-    SharedElementTransition, Theme,
+    RelayDrive, RelayEndpoint, RelaySide, RelaySnapshot,
+    Relay, Theme,
 };
 
 fn travel(
@@ -26,14 +26,14 @@ fn travel(
     theme: &Theme,
     source: &egui::Response,
     destination: egui::Rect,
-    target: SharedElementSide,
-    snapshots: [&SharedElementSnapshot; 2],
-) -> Option<SharedElementSide> {
-    let transition = SharedElementTransition::new(source.id.with("details"));
-    let from = SharedElementEndpoint::from_response(source, 16.0, theme.card);
-    let to = SharedElementEndpoint::new(destination, 24.0, theme.card);
+    target: RelaySide,
+    snapshots: [&RelaySnapshot; 2],
+) -> Option<RelaySide> {
+    let transition = Relay::new(source.id.with("details"));
+    let from = RelayEndpoint::from_response(source, 16.0, theme.card);
+    let to = RelayEndpoint::new(destination, 24.0, theme.card);
     let pose = transition.sample(
-        ui.ctx(), theme, from, to, SharedElementDrive::SettleTo(target),
+        ui.ctx(), theme, from, to, RelayDrive::SettleTo(target),
     )?;
     if pose.settled.is_none() {
         let layer = egui::LayerId::new(egui::Order::Foreground, source.id.with("travel"));
@@ -44,9 +44,9 @@ fn travel(
 }
 ```
 
-1. Keep the ID stable and supply both valid endpoint bounds every frame. Use `SharedElementEndpoint::from_response` for a measured Card or anchor. Retain the last valid measurement if a source scrolls out while the view is open.
-2. Prepare `SharedElementSnapshot::from_shapes` once for paint-only content, or use `SharedElementSnapshot::capture` around a live card or frame on the capture frame. Recapture when the content changes. In Dialog or Popover, capture inside the surface's own UI layer. The snapshot contains regular egui meshes. Keep referenced textures alive for the flight.
-3. During travel, draw the overlay in viewport coordinates on an untransformed layer. Keep layout placeholders where needed. Assign gestures to a dedicated `Response`. Keep live controls and focus in the endpoint that owns them. A custom host can draw its own material using `SharedElementPose` and choose the paint layer and outer clip.
+1. Keep the ID stable and supply both valid endpoint bounds every frame. Use `RelayEndpoint::from_response` for a measured Card or anchor. Retain the last valid measurement if a source scrolls out while the view is open.
+2. Prepare `RelaySnapshot::from_shapes` once for paint-only content, or use `RelaySnapshot::capture` around a live card or frame on the capture frame. Recapture when the content changes. In Dialog or Popover, capture inside the surface's own UI layer. The snapshot contains regular egui meshes. Keep referenced textures alive for the flight.
+3. During travel, draw the overlay in viewport coordinates on an untransformed layer. Keep layout placeholders where needed. Assign gestures to a dedicated `Response`. Keep live controls and focus in the endpoint that owns them. A custom host can draw its own material using `RelayPose` and choose the paint layer and outer clip.
 4. Once settled at the destination, show the live Dialog, Popover, panel or viewer at the measured bounds. If using a widget that supplies its own entrance, configure its `LiquidStyle` with `enabled: false` for this handoff. Keep sampling while returning to the card.
 5. To drag, initialize progress from the displayed pose and add normalized pointer displacement. Pass progress and velocity in fractions per second to `Follow`. On release, submit the final gesture sample and then use `SettleTo` with either side. Keyboard and programmatic reversal can switch `SettleTo` directly. Reduced motion settles those spring requests immediately.
 

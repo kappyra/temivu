@@ -2,6 +2,7 @@
 #![doc = include_str!("../README.md")]
 
 pub mod accordion;
+pub mod adaptive;
 pub mod alert;
 pub mod autocomplete;
 pub mod avatar;
@@ -17,6 +18,7 @@ pub mod date_field;
 pub mod date_time_picker;
 pub mod dialog;
 pub mod divider;
+pub mod effects;
 pub mod floating_motion;
 mod generated_localizations;
 mod generated_palette;
@@ -61,6 +63,7 @@ pub mod tooltip;
 pub mod video_player;
 
 pub use accordion::{AccordionItem, AccordionState};
+pub use adaptive::{AdaptiveGrid, GridLayout, LayoutConstraints};
 pub use alert::{Alert, AlertStyle, AlertVariant};
 pub use autocomplete::{
     Autocomplete, AutocompleteFilter, AutocompleteOption, AutocompleteResponse,
@@ -100,7 +103,10 @@ pub use line_calendar::{
     LineCalendar, LineCalendarLabels, LineCalendarOrientation, LineCalendarResponse,
     LineCalendarState,
 };
-pub use liquid::{DropletAnchor, DropletPart, DropletResize, LiquidStyle, SurfaceTransition};
+pub use liquid::{
+    Droplet, DropletAnchor, DropletGroup, DropletPart, DropletResize, LiquidStyle,
+    SurfaceTransition,
+};
 pub use localization::Messages;
 pub use motion::{animate_bool, animate_f32};
 pub use motion_controls::{
@@ -155,7 +161,21 @@ mod surface;
 
 pub mod page_transition;
 pub use page_transition::PageTransition;
-pub mod shared_element;
+pub mod relay;
+pub use relay::{
+    Relay, RelayDrive, RelayEndpoint, RelayFade, RelayFit, RelayPose, RelaySide, RelaySnapshot,
+    RelayStyle,
+};
+/// Compatibility exports for the transition now named [`Relay`].
+pub mod shared_element {
+    pub use crate::relay::{
+        Relay as SharedElementTransition, RelayDrive as SharedElementDrive,
+        RelayEndpoint as SharedElementEndpoint, RelayFade as SharedElementFade,
+        RelayFit as SharedElementFit, RelayPose as SharedElementPose,
+        RelaySide as SharedElementSide, RelaySnapshot as SharedElementSnapshot,
+        RelayStyle as SharedElementStyle,
+    };
+}
 pub use shared_element::{
     SharedElementDrive, SharedElementEndpoint, SharedElementFade, SharedElementFit,
     SharedElementPose, SharedElementSide, SharedElementSnapshot, SharedElementStyle,

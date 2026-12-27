@@ -1,9 +1,10 @@
 # Glass surfaces
 
 Enable **Glass surfaces** on the Showcase Overview to choose the material used
-by navigation and overlays. **Glass studio** compares four presets over one
-photograph. Use **Move backdrop** to see the same scene pan behind all four
-surfaces. Drag a sample to move its lens, or focus it and use the arrow keys.
+by navigation and overlays. **Glass studio** compares all four presets over a
+contrast chart or a photograph. Use **Use photo** to switch to the photograph
+and **Move backdrop** to see the same scene pan behind all four surfaces. Drag
+a sample to move its lens, or focus it and use the arrow keys.
 
 - **Frost** diffuses fine details under an even matte tint and a fine outline.
 - **Clear Frost** keeps more of the backdrop's color and silhouette under a
@@ -86,3 +87,11 @@ tint and rim settings still apply to that texture-based fallback.
 For custom glass widgets, combine `.glass(Some(material))` and `.lighting(Some(style))`
 on `EffectSurface`. For manually painted glass, use `Vesper::paint_on_surface`
 with `LightSurface::Glass` after the glass and before text or icons.
+
+Use `Button::new("Open", theme).glass(Some(Glass::prism()))` for an interactive
+Glass button. It inherits the context's Vesper style or uses `Vesper::subtle()`.
+Pass `.lighting(Some(style))` to tune it per button or `.lighting(None)` to turn
+it off. The highlight follows hover and press beneath the label, and the light
+can spill onto nearby surfaces. Showcase → Glass studio → Glass buttons lets
+you try the same interaction with all four materials. Start the native Showcase
+at the studio with `cargo run --example showcase --features demo -- --glass-studio`.

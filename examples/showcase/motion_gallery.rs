@@ -124,27 +124,20 @@ impl Gallery {
                 .color(theme.muted_foreground),
         );
         ui.add_space(6.0);
-        let columns = if ui.available_width() >= 880.0 {
-            3
-        } else if ui.available_width() >= 575.0 {
-            2
-        } else {
-            1
-        };
-        ui.spacing_mut().item_spacing.x = 12.0;
-        for row in visible.chunks(columns) {
-            ui.columns(columns, |cells| {
-                for (cell, &(title, description, draw)) in cells.iter_mut().zip(row) {
-                    cell.push_id(title, |ui| {
-                        super::studio_panel(ui, theme, title, description, |ui| {
-                            ui.set_min_height(76.0);
-                            draw(self, ui, theme);
-                        });
+        temivu::AdaptiveGrid::new(276.0).max_columns(3).show(
+            ui,
+            "motion-gallery-cards",
+            visible.len(),
+            |ui, index| {
+                let (title, description, draw) = visible[index];
+                ui.push_id(title, |ui| {
+                    super::studio_panel(ui, theme, title, description, |ui| {
+                        ui.set_min_height(76.0);
+                        draw(self, ui, theme);
                     });
-                }
-            });
-            ui.add_space(12.0);
-        }
+                });
+            },
+        );
         true
     }
 

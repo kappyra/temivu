@@ -1,7 +1,7 @@
 use egui::{Color32, ColorImage, Context, Frame, Rect, TextureHandle, TextureOptions, Ui, Vec2};
 use temivu::{
-    Button, ButtonVariant, Glass, GlassBackdrop, GlassTuning, LightSurface, Slider, Switch, Theme,
-    Vesper, motion::ElasticDrag,
+    AdaptiveGrid, Button, ButtonVariant, Glass, GlassBackdrop, GlassTuning, LightSurface, Slider,
+    Switch, Theme, Vesper, motion::ElasticDrag,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -38,8 +38,82 @@ impl Preset {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum SampleKind {
+    Control,
+    #[default]
+    Toolbar,
+    Menu,
+}
+
+impl SampleKind {
+    const ALL: [Self; 3] = [Self::Control, Self::Toolbar, Self::Menu];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Control => "Control",
+            Self::Toolbar => "Toolbar",
+            Self::Menu => "Menu",
+        }
+    }
+
+    fn geometry(self, stage: Rect) -> (Vec2, u8) {
+        let (width, height, radius): (f32, f32, u8) = match self {
+            Self::Control => (44.0, 44.0, 22),
+            Self::Toolbar => (244.0, 48.0, 24),
+            Self::Menu => (210.0, 146.0, 25),
+        };
+        (
+            Vec2::new(width.min((stage.width() - 12.0).max(0.0)), height),
+            radius,
+        )
+    }
+
+    fn paint_content(self, painter: &egui::Painter, rect: Rect, theme: &Theme) {
+        let font = egui::FontId::proportional(14.0);
+        match self {
+            Self::Control | Self::Toolbar => {
+                painter.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    if self == Self::Control {
+                        "+"
+                    } else {
+                        "Browse    Library    Queue"
+                    },
+                    font,
+                    theme.foreground,
+                );
+            }
+            Self::Menu => {
+                for (index, label) in ["Open preview", "Pin item", "Copy reference"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let y = rect.top() + 33.0 + index as f32 * 40.0;
+                    painter.text(
+                        egui::pos2(rect.left() + 18.0, y),
+                        egui::Align2::LEFT_CENTER,
+                        label,
+                        font.clone(),
+                        theme.foreground,
+                    );
+                    if index < 2 {
+                        painter.hline(
+                            rect.left() + 16.0..=rect.right() - 16.0,
+                            y + 20.0,
+                            egui::Stroke::new(1.0, theme.foreground.gamma_multiply(0.13)),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub(super) struct GlassDemo {
     pub enabled: bool,
+    pub reveal_studio: bool,
     tint: [f64; Preset::ALL.len()],
     preset: Preset,
     tuning: [GlassTuning; Preset::ALL.len()],
@@ -47,12 +121,16 @@ pub(super) struct GlassDemo {
     motion: [SampleMotion; Preset::ALL.len()],
     move_backdrop: bool,
     backdrop_phase: f32,
+    sample: SampleKind,
+    photo_backdrop: bool,
+    selected_button: Option<Preset>,
 }
 
 impl Default for GlassDemo {
     fn default() -> Self {
         Self {
             enabled: false,
+            reveal_studio: false,
             tint: Preset::ALL.map(|preset| f64::from(preset.material().tint())),
             preset: Preset::SoftPrism,
             tuning: Preset::ALL.map(|preset| preset.material().tuning()),
@@ -60,6 +138,9 @@ impl Default for GlassDemo {
             motion: Default::default(),
             move_backdrop: false,
             backdrop_phase: 0.0,
+            sample: SampleKind::Toolbar,
+            photo_backdrop: false,
+            selected_button: None,
         }
     }
 }
@@ -123,17 +204,43 @@ impl GlassDemo {
         if Glass::context(ui.ctx()).is_none() {
             return;
         }
+        if ui.is_visible() && std::mem::take(&mut self.reveal_studio) {
+            let top = ui.cursor().min - egui::vec2(0.0, 60.0);
+            ui.scroll_to_rect(Rect::from_min_size(top, Vec2::ZERO), Some(egui::Align::Min));
+        }
         super::studio_panel(
             ui,
             theme,
             "Glass studio",
-            "Drag a sample or move the backdrop to compare the four materials.",
+            "Compare how each material handles edges, text, and color.",
             |ui| {
                 let full_motion = theme.motion.animations_enabled(ui.ctx());
-                ui.add_enabled_ui(full_motion, |ui| {
-                    Switch::new(&mut self.move_backdrop, theme)
-                        .label("Move backdrop")
+                ui.horizontal_wrapped(|ui| {
+                    for kind in SampleKind::ALL {
+                        let variant = if self.sample == kind {
+                            ButtonVariant::Secondary
+                        } else {
+                            ButtonVariant::Ghost
+                        };
+                        let button = Button::new(kind.label(), theme).variant(variant).show(ui);
+                        if button.clicked() {
+                            self.sample = kind;
+                        }
+                        ui.ctx().accesskit_node_builder(button.id, |node| {
+                            node.set_label(format!("{} glass sample", kind.label()));
+                            node.set_selected(self.sample == kind);
+                        });
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    Switch::new(&mut self.photo_backdrop, theme)
+                        .label("Use photo")
                         .show(ui);
+                    ui.add_enabled_ui(full_motion, |ui| {
+                        Switch::new(&mut self.move_backdrop, theme)
+                            .label("Move backdrop")
+                            .show(ui);
+                    });
                 });
                 ui.add_space(10.0);
                 let materials = Preset::ALL.map(|preset| self.material(preset));
@@ -148,44 +255,84 @@ impl GlassDemo {
                     ui.label(egui::RichText::new(title).strong());
                     ui.add_space(3.0);
                     let (rect, stage) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 164.0),
+                        Vec2::new(ui.available_width(), 188.0),
                         egui::Sense::hover(),
                     );
-                    if !ui.is_rect_visible(rect) || !rect.is_positive() {
-                        return;
-                    }
-                    let pan = *pan.get_or_insert_with(|| {
-                        if self.move_backdrop && full_motion {
-                            let dt = ui.input(|input| input.stable_dt).min(0.05);
-                            self.backdrop_phase =
-                                (self.backdrop_phase + dt * 0.68) % std::f32::consts::TAU;
-                            ui.ctx().request_repaint();
-                        }
-                        egui::vec2(
-                            0.52 * self.backdrop_phase.sin() - 0.35,
-                            (self.backdrop_phase * 2.0).sin(),
-                        )
-                    });
-                    let size = Vec2::new((rect.width() * 0.64).min(208.0), 62.0);
                     let index = preset as usize;
-                    let sample = self.motion[index].sample(ui, &stage, size, title, theme);
-                    let artwork = self.artwork.get_or_insert_with(|| Artwork::new(ui.ctx()));
-                    artwork.paint(ui, theme, rect, sample, (preset, materials[index]), pan);
+                    if ui.is_rect_visible(rect) && rect.width() > 12.0 {
+                        let pan = *pan.get_or_insert_with(|| {
+                            if self.move_backdrop && full_motion {
+                                let dt = ui.input(|input| input.stable_dt).min(0.05);
+                                self.backdrop_phase =
+                                    (self.backdrop_phase + dt * 0.68) % std::f32::consts::TAU;
+                                ui.ctx().request_repaint();
+                            }
+                            egui::vec2(
+                                0.52 * self.backdrop_phase.sin() - 0.35,
+                                (self.backdrop_phase * 2.0).sin(),
+                            )
+                        });
+                        let kind = self.sample;
+                        let (size, radius) = kind.geometry(rect);
+                        let (sample, handle) =
+                            self.motion[index].sample(ui, &stage, size, title, theme);
+                        let artwork = self.artwork.get_or_insert_with(|| Artwork::new(ui.ctx()));
+                        artwork.paint(
+                            ui,
+                            theme,
+                            (rect, pan, self.photo_backdrop),
+                            (sample, &handle, kind, radius),
+                            (preset, materials[index]),
+                        );
+                    }
+                    Slider::new(&mut self.tint[index], theme)
+                        .expect("the tint stays within the slider range")
+                        .label(match preset {
+                            Preset::Frost => "Frost tint",
+                            Preset::ClearFrost => "Clear Frost tint",
+                            Preset::SoftPrism => "Soft Prism tint",
+                            Preset::Prism => "Prism tint",
+                        })
+                        .filled(true)
+                        .show(ui);
                 };
-                if ui.available_width() >= 620.0 {
-                    for row in Preset::ALL.as_chunks::<2>().0 {
-                        ui.columns(2, |columns| {
-                            for (column, &preset) in columns.iter_mut().zip(row) {
-                                sample(column, preset);
+                AdaptiveGrid::new(304.0).max_columns(2).show(
+                    ui,
+                    "glass-sample-grid",
+                    Preset::ALL.len(),
+                    |ui, index| sample(ui, Preset::ALL[index]),
+                );
+                ui.add_space(12.0);
+                ui.label(egui::RichText::new("Glass buttons").strong());
+                let slot = ui.painter().add(egui::Shape::Noop);
+                let board = Frame::new().inner_margin(14).show(ui, |ui| {
+                    AdaptiveGrid::new(if theme.touch { 130.0 } else { 102.0 })
+                        .max_columns(2)
+                        .show(ui, "glass-button-grid", Preset::ALL.len(), |ui, index| {
+                            let preset = Preset::ALL[index];
+                            let button = ui
+                                .vertical_centered(|ui| {
+                                    Button::new(preset.label(), theme)
+                                        .glass(Some(materials[index]))
+                                        .show(ui)
+                                })
+                                .inner;
+                            ui.ctx().accesskit_node_builder(button.id, |node| {
+                                node.set_label(format!("Try {} button", preset.label()));
+                            });
+                            if button.clicked() {
+                                self.selected_button = Some(preset);
                             }
                         });
-                        ui.add_space(12.0);
-                    }
-                } else {
-                    for preset in Preset::ALL {
-                        sample(ui, preset);
-                        ui.add_space(12.0);
-                    }
+                });
+                if ui.is_rect_visible(board.response.rect) {
+                    let artwork = self.artwork.get_or_insert_with(|| Artwork::new(ui.ctx()));
+                    let (background, _) =
+                        artwork.backdrop(board.response.rect, pan.unwrap_or(Vec2::ZERO));
+                    ui.painter().set(slot, background);
+                }
+                if let Some(preset) = self.selected_button {
+                    ui.label(format!("{} selected", preset.label()));
                 }
             },
         );
@@ -297,15 +444,7 @@ impl Artwork {
         }
     }
 
-    fn paint(
-        &self,
-        ui: &Ui,
-        theme: &Theme,
-        rect: Rect,
-        (sample, handle): (Rect, egui::Response),
-        (preset, glass): (Preset, Glass),
-        pan: Vec2,
-    ) {
+    fn backdrop(&self, rect: Rect, pan: Vec2) -> (egui::Shape, Rect) {
         let photo = egui::vec2(800.0, 450.0);
         let scale = (rect.width() / photo.x).max(rect.height() / photo.y) * 1.25;
         let size = photo * scale;
@@ -315,43 +454,101 @@ impl Artwork {
             ((rect.min - image_bounds.min) / size).to_pos2(),
             ((rect.max - image_bounds.min) / size).to_pos2(),
         );
-        ui.painter().add(
+        let shape = egui::Shape::Rect(
             egui::epaint::RectShape::filled(rect, 19, Color32::WHITE)
                 .with_texture(self.scene.id(), uv),
         );
+        (shape, image_bounds)
+    }
+
+    fn paint(
+        &self,
+        ui: &Ui,
+        theme: &Theme,
+        (rect, pan, use_photo): (Rect, Vec2, bool),
+        (sample, handle, kind, radius): (Rect, &egui::Response, SampleKind, u8),
+        (preset, glass): (Preset, Glass),
+    ) {
+        let painter = ui.painter();
+        let backdrop = if use_photo {
+            let (background, image_bounds) = self.backdrop(rect, pan);
+            painter.add(background);
+            Some(GlassBackdrop {
+                texture: self.filtered[preset as usize].id(),
+                bounds: image_bounds,
+            })
+        } else {
+            paint_contrast_backdrop(painter, rect, pan);
+            None
+        };
         glass.paint(
-            ui.painter(),
+            painter,
             theme,
             sample,
             Frame::new()
                 .fill(theme.card)
                 .stroke(egui::Stroke::new(1.0, theme.border))
-                .corner_radius(26),
-            Some(GlassBackdrop {
-                texture: self.filtered[preset as usize].id(),
-                bounds: image_bounds,
-            }),
+                .corner_radius(radius),
+            backdrop,
         );
-        if let Some(lighting) = Vesper::context(ui.ctx()) {
+        let lighting = Vesper::context(ui.ctx())
+            .or_else(|| (!preset.is_frost()).then(Vesper::subtle));
+        if let Some(lighting) = lighting {
             lighting.paint_on_surface(
-                ui.painter(),
+                painter,
                 theme,
-                &handle,
+                handle,
                 sample,
-                26.into(),
+                radius.into(),
                 LightSurface::Glass,
             );
         }
-        if sample.width() >= 75.0 {
-            ui.painter().text(
-                sample.center(),
-                egui::Align2::CENTER_CENTER,
-                preset.label(),
-                egui::FontId::proportional(14.0),
-                theme.foreground,
-            );
-        }
+        kind.paint_content(&painter.with_clip_rect(sample), sample, theme);
     }
+}
+
+fn paint_contrast_backdrop(painter: &egui::Painter, rect: Rect, pan: Vec2) {
+    let painter = painter.with_clip_rect(rect);
+    let colors = [
+        Color32::from_rgb(29, 73, 165),
+        Color32::from_rgb(128, 169, 207),
+        Color32::from_rgb(248, 237, 223),
+        Color32::from_rgb(226, 69, 98),
+    ];
+    let offset = 0.045 * rect.width() * (pan.x + 0.35);
+    let band = rect.width() * 0.25;
+    for (index, color) in colors.into_iter().enumerate() {
+        let x = rect.left() + index as f32 * band + offset;
+        let left = if index == 0 { rect.left() } else { x };
+        let right = if index == 3 { rect.right() } else { x + band };
+        let left_radius = if index == 0 { 16 } else { 0 };
+        let right_radius = if index == 3 { 16 } else { 0 };
+        painter.rect_filled(
+            rect.with_min_x(left).with_max_x(right),
+            egui::CornerRadius {
+                nw: left_radius,
+                ne: right_radius,
+                sw: left_radius,
+                se: right_radius,
+            },
+            color,
+        );
+    }
+    for index in 0..10 {
+        let y = rect.center().y - 35.0 + index as f32 * 10.0 + 8.0 * pan.y;
+        painter.hline(
+            rect.x_range(),
+            y,
+            egui::Stroke::new(1.0, Color32::from_white_alpha(90)),
+        );
+    }
+    painter.text(
+        rect.center() + egui::vec2(offset, rect.height() * 0.11 + 8.0 * pan.y),
+        egui::Align2::CENTER_CENTER,
+        "UNDER THE GLASS",
+        egui::FontId::proportional(38.0),
+        Color32::BLACK,
+    );
 }
 
 #[cfg(test)]

@@ -197,6 +197,57 @@ pub(crate) fn trigger_contact(response: &Response) -> Option<f32> {
     }
 }
 
+/// The reversible surface effect used by anchored overlays.
+#[derive(Clone, Copy, Debug)]
+pub struct Droplet {
+    id: Id,
+    style: LiquidStyle,
+}
+
+impl Droplet {
+    pub const fn new(id: Id) -> Self {
+        Self {
+            id,
+            style: LiquidStyle::droplet(),
+        }
+    }
+
+    /// Set the material connection, spring timing, or Bloom profile.
+    pub const fn style(mut self, style: LiquidStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Advance from the closed pose. Use a stable ID and sample through dismissal.
+    pub fn sample(self, ctx: &egui::Context, open: bool, theme: &Theme) -> f32 {
+        self.style
+            .progress(ctx, self.id.with("droplet"), open, theme)
+    }
+
+    /// The moving body bounds and corner radii for aligning content or glass.
+    pub fn body(
+        self,
+        origin: DropletAnchor,
+        target: Rect,
+        phase: f32,
+        frame: Frame,
+    ) -> Option<(Rect, egui::epaint::CornerRadiusF32)> {
+        origin.body(target, phase, frame, self.style)
+    }
+
+    /// Draw the body and transient connection at the sampled or caller-driven phase.
+    pub fn paint(
+        self,
+        painter: &egui::Painter,
+        origin: DropletAnchor,
+        target: Rect,
+        phase: f32,
+        frame: Frame,
+    ) {
+        origin.paint(painter, target, phase, frame, self.style);
+    }
+}
+
 /// An opening or closing origin for a custom surface.
 #[derive(Clone, Copy, Debug)]
 pub struct DropletAnchor {
@@ -1745,6 +1796,45 @@ impl DropletResize {
             frame,
             self.blend_radius * phase * (1.0 - phase),
         );
+    }
+}
+
+/// Drives a set of custom surfaces into one, or separates them back into a group.
+#[derive(Clone, Copy, Debug)]
+pub struct DropletGroup {
+    id: Id,
+    style: LiquidStyle,
+}
+
+impl DropletGroup {
+    pub const fn new(id: Id) -> Self {
+        Self {
+            id,
+            style: LiquidStyle::droplet(),
+        }
+    }
+
+    /// Set spring timing and the size of the connection between members.
+    pub const fn style(mut self, style: LiquidStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Advance towards the requested state using the same spring for every member.
+    pub fn sample(self, ctx: &egui::Context, merged: bool, theme: &Theme) -> f32 {
+        droplet_group_progress(ctx, self.id, merged, self.style, theme)
+    }
+
+    /// Draw two to eight members at the sampled or caller-driven phase.
+    pub fn paint(
+        self,
+        painter: &egui::Painter,
+        members: &[DropletPart],
+        target: Rect,
+        phase: f32,
+        frame: Frame,
+    ) {
+        paint_droplet_group(painter, members, target, phase, frame, self.style);
     }
 }
 

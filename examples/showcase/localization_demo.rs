@@ -1,5 +1,5 @@
 use egui::{RichText, Ui};
-use temivu::{Button, ButtonVariant, Messages, PaginationState, Theme};
+use temivu::{AdaptiveGrid, Button, ButtonVariant, Messages, PaginationState, Theme};
 
 const LOCALES: [(&str, &str); 6] = [
     ("en", "English"),
@@ -71,53 +71,38 @@ impl LocalizationDemo {
             "Language",
             "Choose a language for the preview.",
             |ui| {
-                let available = ui.available_width();
-                let columns = if available < 230.0 {
-                    1
-                } else if available < 510.0 {
-                    2
-                } else {
-                    3
-                };
-                let gap = 8.0;
-                let width = ((available - gap * (columns - 1) as f32) / columns as f32).max(1.0);
-                for (row, locales) in LOCALES.chunks(columns).enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = gap;
-                        for (column, (code, name)) in locales.iter().enumerate() {
-                            let index = row * columns + column;
-                            let selected = self.locale == index;
-                            let label = format!("{name} ({code})");
-                            let text_color = if selected {
-                                theme.primary_foreground
-                            } else {
-                                theme.foreground
-                            };
-                            let fill = if selected { theme.primary } else { theme.card };
-                            let height = if theme.touch { 46.0 } else { 38.0 };
-                            let response = ui.add_sized(
-                                [width, height],
-                                egui::Button::new(RichText::new(&label).color(text_color))
-                                    .fill(fill)
-                                    .stroke(egui::Stroke::new(1.0, theme.border))
-                                    .corner_radius(
-                                        temivu::SurfaceShape::Control
-                                            .radius(egui::vec2(width, height)),
-                                    )
-                                    .wrap(),
-                            );
-                            ui.ctx().accesskit_node_builder(response.id, |node| {
-                                node.set_selected(selected)
-                            });
-                            if response.clicked() {
-                                self.locale = index;
-                            }
+                AdaptiveGrid::new(135.0)
+                    .max_columns(3)
+                    .spacing(egui::vec2(8.0, 8.0))
+                    .show(ui, "locales", LOCALES.len(), |ui, index| {
+                        let (code, name) = LOCALES[index];
+                        let width = ui.available_width();
+                        let selected = self.locale == index;
+                        let label = format!("{name} ({code})");
+                        let text_color = if selected {
+                            theme.primary_foreground
+                        } else {
+                            theme.foreground
+                        };
+                        let fill = if selected { theme.primary } else { theme.card };
+                        let height = if theme.touch { 46.0 } else { 38.0 };
+                        let response = ui.add_sized(
+                            [width, height],
+                            egui::Button::new(RichText::new(&label).color(text_color))
+                                .fill(fill)
+                                .stroke(egui::Stroke::new(1.0, theme.border))
+                                .corner_radius(
+                                    temivu::SurfaceShape::Control.radius(egui::vec2(width, height)),
+                                )
+                                .wrap(),
+                        );
+                        ui.ctx().accesskit_node_builder(response.id, |node| {
+                            node.set_selected(selected)
+                        });
+                        if response.clicked() {
+                            self.locale = index;
                         }
                     });
-                    if row + 1 < LOCALES.len().div_ceil(columns) {
-                        ui.add_space(5.0);
-                    }
-                }
             },
         );
         ui.add_space(12.0);

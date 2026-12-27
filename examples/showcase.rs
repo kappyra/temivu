@@ -12,8 +12,8 @@ mod localization_demo;
 mod motion_gallery;
 #[path = "showcase/motion_lab.rs"]
 mod motion_lab;
-#[path = "showcase/shared_elements.rs"]
-mod shared_elements;
+#[path = "showcase/relay_demo.rs"]
+mod relay_demo;
 #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
 #[path = "showcase/video_demo.rs"]
 mod video_demo;
@@ -29,16 +29,16 @@ mod widget_catalog;
 use egui::Id;
 use temivu::tooltip::tooltip;
 use temivu::{
-    AccordionItem, AccordionState, Alert, Autocomplete, AutocompleteOption, Avatar, Badge,
-    BadgeStyle, BadgeVariant, Button, ButtonVariant, Calendar, CalendarState, Checkbox,
+    AccordionItem, AccordionState, AdaptiveGrid, Alert, Autocomplete, AutocompleteOption, Avatar,
+    Badge, BadgeStyle, BadgeVariant, Button, ButtonVariant, Calendar, CalendarState, Checkbox,
     CircularProgress, Date, DateField, DateFieldState, DateTime, DateTimePicker,
-    DateTimePickerState, Dialog, FloatingNavigation, Item, ItemVariant, LineCalendar,
-    LineCalendarState, MenuPresentation, MultiSelect, NavigationItem, NavigationMenu, OtpField,
-    PaginationState, Picker, PickerItem, Popover, PopoverMenu, Progress, Radio, RangeSlider,
-    Resizable, ResizableAxis, Scaffold, Select, SelectGroup, SelectMenuTile, SelectOption,
-    SelectTile, SelectTileGroup, Sheet, Sidebar, SidebarGroup, SidebarItem, SidebarState, Slider,
-    Switch, Tabs, TextField, Theme, Tile, Time, TimeField, TimeFieldState, TimePicker, Toast,
-    ToastEntry, ToastState, ToastVariant, ToasterState, context_menu,
+    DateTimePickerState, Dialog, FloatingNavigation, Item, ItemVariant, LayoutConstraints,
+    LineCalendar, LineCalendarState, MenuPresentation, MultiSelect, NavigationItem, NavigationMenu,
+    OtpField, PaginationState, Picker, PickerItem, Popover, PopoverMenu, Progress, Radio,
+    RangeSlider, Resizable, ResizableAxis, Scaffold, Select, SelectGroup, SelectMenuTile,
+    SelectOption, SelectTile, SelectTileGroup, Sheet, Sidebar, SidebarGroup, SidebarItem,
+    SidebarState, Slider, Switch, Tabs, TextField, Theme, Tile, Time, TimeField, TimeFieldState,
+    TimePicker, Toast, ToastEntry, ToastState, ToastVariant, ToasterState, context_menu,
 };
 
 /// The constant date used by the calendar, line-calendar and date-field demos.
@@ -155,7 +155,7 @@ impl Page {
 struct DemoState {
     surface_preview_open: bool,
     droplet_group_merged: bool,
-    shared_elements: shared_elements::SharedElements,
+    relay: relay_demo::RelayDemo,
     show_motion_gallery: bool,
     motion_gallery: motion_gallery::Gallery,
     catalog_group: widget_catalog::Category,
@@ -223,7 +223,7 @@ impl Default for DemoState {
         Self {
             surface_preview_open: false,
             droplet_group_merged: false,
-            shared_elements: shared_elements::SharedElements::default(),
+            relay: relay_demo::RelayDemo::default(),
             show_motion_gallery: false,
             motion_gallery: motion_gallery::Gallery::default(),
             catalog_group: widget_catalog::Category::default(),
@@ -357,17 +357,13 @@ fn studio_panel<R>(
     description: &str,
     content: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
+    let width = LayoutConstraints::read(ui).available.x;
     egui::Frame::new()
         .fill(theme.card)
-        .stroke(egui::Stroke::new(1.0, theme.border))
-        .corner_radius(temivu::SurfaceShape::Card.radius(egui::vec2(ui.available_width(), 160.0)))
-        .inner_margin(egui::Margin::same(if ui.available_width() < 480.0 {
-            16
-        } else {
-            22
-        }))
+        .corner_radius(temivu::SurfaceShape::Card.radius(egui::vec2(width, 160.0)))
+        .inner_margin(egui::Margin::same(if width < 480.0 { 16 } else { 22 }))
         .show(ui, |ui| {
-            ui.set_min_width((ui.available_width() - 1.0).max(0.0));
+            ui.set_width(ui.available_width().max(0.0));
             ui.label(egui::RichText::new(title).size(18.0).strong());
             ui.label(
                 egui::RichText::new(description)
@@ -575,32 +571,23 @@ fn overview(options: OverviewOptions<'_>, ui: &mut egui::Ui, theme: &Theme) {
             .show(ui);
     });
     ui.add_space(20.0);
-    if ui.available_width() >= 760.0 {
-        ui.columns(2, |columns| {
-            activity_panel(&mut columns[0], theme, progress, upload_started);
-            appearance_panel(
-                &mut columns[1],
-                theme,
-                dark,
-                neutral,
-                high_contrast,
-                reduced_motion,
-                glass,
-            );
+    AdaptiveGrid::new(368.0)
+        .max_columns(2)
+        .show(ui, "overview-panels", 2, |ui, index| {
+            if index == 0 {
+                activity_panel(ui, theme, progress, upload_started);
+            } else {
+                appearance_panel(
+                    ui,
+                    theme,
+                    dark,
+                    neutral,
+                    high_contrast,
+                    reduced_motion,
+                    glass,
+                );
+            }
         });
-    } else {
-        activity_panel(ui, theme, progress, upload_started);
-        ui.add_space(12.0);
-        appearance_panel(
-            ui,
-            theme,
-            dark,
-            neutral,
-            high_contrast,
-            reduced_motion,
-            glass,
-        );
-    }
     ui.add_space(14.0);
     Alert::new("Preview build", theme)
         .subtitle("Explore the Controls page for fields, choices and calendar interactions.")
@@ -707,25 +694,18 @@ fn controls(
     );
     let gallery = motion_controls(state, ui, theme, true);
     ui.add_space(12.0);
-    if ui.available_width() >= 760.0 {
-        ui.columns(2, |columns| {
-            control_project(state, &mut columns[0], theme);
-            control_values(state, &mut columns[1], theme);
+    let panels = [
+        control_project,
+        control_values,
+        control_schedule,
+        control_choices,
+    ];
+    AdaptiveGrid::new(368.0)
+        .max_columns(2)
+        .spacing(egui::vec2(12.0, 16.0))
+        .show(ui, "control-panels", panels.len(), |ui, index| {
+            panels[index](state, ui, theme)
         });
-        ui.add_space(16.0);
-        ui.columns(2, |columns| {
-            control_schedule(state, &mut columns[0], theme);
-            control_choices(state, &mut columns[1], theme);
-        });
-    } else {
-        control_project(state, ui, theme);
-        ui.add_space(16.0);
-        control_values(state, ui, theme);
-        ui.add_space(16.0);
-        control_schedule(state, ui, theme);
-        ui.add_space(16.0);
-        control_choices(state, ui, theme);
-    }
     ui.add_space(16.0);
     control_details(state, ui, theme);
     gallery.map(GalleryAction::Open)
@@ -976,16 +956,12 @@ fn studio_pair(
     first: fn(&mut DemoState, &mut egui::Ui, &Theme),
     second: fn(&mut DemoState, &mut egui::Ui, &Theme),
 ) {
-    if ui.available_width() >= 780.0 {
-        ui.columns(2, |columns| {
-            first(state, &mut columns[0], theme);
-            second(state, &mut columns[1], theme);
+    let id = ui.next_auto_id();
+    AdaptiveGrid::new(376.0)
+        .max_columns(2)
+        .show(ui, id, 2, |ui, index| {
+            [first, second][index](state, ui, theme);
         });
-    } else {
-        first(state, ui, theme);
-        ui.add_space(14.0);
-        second(state, ui, theme);
-    }
     ui.add_space(14.0);
 }
 
@@ -999,7 +975,7 @@ fn overlays(state: &mut DemoState, ui: &mut egui::Ui, theme: &Theme) {
     );
     let _ = motion_controls(state, ui, theme, false);
     ui.add_space(14.0);
-    state.shared_elements.show(ui, theme);
+    state.relay.show(ui, theme);
     ui.add_space(14.0);
     studio_pair(state, ui, theme, overlay_dialog, overlay_sheet);
     studio_pair(state, ui, theme, overlay_actions, overlay_notifications);
@@ -1008,9 +984,7 @@ fn overlays(state: &mut DemoState, ui: &mut egui::Ui, theme: &Theme) {
 }
 
 fn overlay_droplet_group(state: &mut DemoState, ui: &mut egui::Ui, theme: &Theme) {
-    use temivu::liquid::{
-        DropletPart, LiquidStyle, droplet_group_progress, droplet_part_rect, paint_droplet_group,
-    };
+    use temivu::liquid::{DropletGroup, DropletPart, droplet_part_rect};
 
     studio_panel(
         ui,
@@ -1046,16 +1020,10 @@ fn overlay_droplet_group(state: &mut DemoState, ui: &mut egui::Ui, theme: &Theme
                 space.center() + egui::vec2(0.0, 10.0),
                 egui::vec2((width * 0.8).min(260.0), 64.0),
             );
-            let style = LiquidStyle::droplet();
-            let phase = droplet_group_progress(
-                ui.ctx(),
-                ui.make_persistent_id("controls"),
-                *merged,
-                style,
-                theme,
-            );
+            let effect = DropletGroup::new(ui.make_persistent_id("controls"));
+            let phase = effect.sample(ui.ctx(), *merged, theme);
             let painter = ui.painter();
-            paint_droplet_group(
+            effect.paint(
                 painter,
                 &parts,
                 target,
@@ -1064,7 +1032,6 @@ fn overlay_droplet_group(state: &mut DemoState, ui: &mut egui::Ui, theme: &Theme
                     .fill(theme.muted)
                     .stroke(egui::Stroke::new(1.0, theme.border))
                     .corner_radius(30),
-                style,
             );
             let font = egui::FontId::proportional(theme.typography.body.size);
             let outgoing = (1.0 - phase / 0.55).clamp(0.0, 1.0);
@@ -1760,8 +1727,8 @@ fn data_explorer(state: &mut DemoState, ui: &mut egui::Ui, theme: &Theme) {
                     }
                 });
             };
-            if ui.available_width() >= 460.0 {
-                let width = ui.available_width();
+            let width = LayoutConstraints::read(ui).available.x;
+            if AdaptiveGrid::new(224.0).layout(width, 2).columns == 2 {
                 ui.allocate_ui_with_layout(
                     egui::vec2(width, 286.0),
                     egui::Layout::top_down(egui::Align::Min),
@@ -2034,7 +2001,7 @@ impl eframe::App for Showcase {
                 ui,
                 |_ui| {},
                 |ui| {
-                    let narrow_header = ui.available_width() < 275.0;
+                    let narrow_header = LayoutConstraints::read(ui).available.x < 275.0;
                     ui.horizontal(|ui| {
                         let navigation = Button::new("", &theme)
                             .variant(ButtonVariant::Ghost)
@@ -2127,54 +2094,45 @@ impl eframe::App for Showcase {
                     let header_bottom =
                         ui.ctx().content_rect().top() + if theme.touch { 76.0 } else { 68.0 };
                     let header_clearance = (header_bottom - ui.next_widget_position().y).max(0.0);
-                    let viewport_height = ui.available_height();
-                    let elastic = !self.reduced_motion;
-                    egui::ScrollArea::vertical()
-                        .scroll_source(egui::scroll_area::ScrollSource::ALL)
-                        .id_salt(
-                            current
-                                .id()
-                                .with(current == Page::Controls && self.state.show_motion_gallery),
-                        )
-                        .show(ui, |ui| {
+                    let id = current
+                        .id()
+                        .with(current == Page::Controls && self.state.show_motion_gallery);
+                    temivu::motion::SpringOverscroll::default().show(
+                        ui,
+                        id,
+                        egui::ScrollArea::vertical()
+                            .scroll_source(egui::scroll_area::ScrollSource::ALL),
+                        theme.motion,
+                        |ui| {
                             ui.add_space(header_clearance);
-                            let width = ui.available_width().min(1040.0);
-                            ui.horizontal(|ui| {
-                                ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
-                                ui.allocate_ui_with_layout(
-                                    egui::vec2(width, 0.0),
-                                    egui::Layout::top_down(egui::Align::Min),
-                                    |ui| match current {
-                                        Page::Overview => overview(
-                                            OverviewOptions {
-                                                dark: &mut self.dark,
-                                                neutral: &mut self.neutral,
-                                                progress: &mut self.progress,
-                                                upload_started: &mut self.upload_started,
-                                                high_contrast: &mut self.high_contrast,
-                                                reduced_motion: &mut self.reduced_motion,
-                                                glass: &mut self.glass,
-                                                lighting: &mut self.lighting,
-                                            },
-                                            ui,
-                                            &theme,
-                                        ),
-                                        Page::Controls => {
-                                            gallery_action =
-                                                controls(&mut self.state, ui, &theme, can_go_back);
-                                        }
-                                        Page::Overlays => overlays(&mut self.state, ui, &theme),
-                                        Page::Data => data(&mut self.state, ui, &theme),
-                                        Page::Localization => self.localization.show(ui, &theme),
-                                    },
-                                );
+                            LayoutConstraints::centered(ui, "showcase-page", 1040.0, |ui| {
+                                match current {
+                                    Page::Overview => overview(
+                                        OverviewOptions {
+                                            dark: &mut self.dark,
+                                            neutral: &mut self.neutral,
+                                            progress: &mut self.progress,
+                                            upload_started: &mut self.upload_started,
+                                            high_contrast: &mut self.high_contrast,
+                                            reduced_motion: &mut self.reduced_motion,
+                                            glass: &mut self.glass,
+                                            lighting: &mut self.lighting,
+                                        },
+                                        ui,
+                                        &theme,
+                                    ),
+                                    Page::Controls => {
+                                        gallery_action =
+                                            controls(&mut self.state, ui, &theme, can_go_back);
+                                    }
+                                    Page::Overlays => overlays(&mut self.state, ui, &theme),
+                                    Page::Data => data(&mut self.state, ui, &theme),
+                                    Page::Localization => self.localization.show(ui, &theme),
+                                }
                             });
                             ui.add_space(FloatingNavigation::BOTTOM_CLEARANCE);
-                            if elastic {
-                                // egui enables edge bounce only on scrollable axes.
-                                ui.set_min_height(viewport_height.ceil() + 2.0);
-                            }
-                        });
+                        },
+                    );
                 },
             );
         FloatingNavigation::new(Id::unique("demo-navigation"), &theme)
@@ -2247,7 +2205,10 @@ fn main() -> eframe::Result {
     let overlays = preview_dialog || arguments.iter().any(|argument| argument == "--overlays");
     let data = arguments.iter().any(|argument| argument == "--data");
     let dark = arguments.iter().any(|argument| argument == "--dark");
-    let glass_enabled = arguments.iter().any(|argument| argument == "--glass");
+    let glass_studio = arguments
+        .iter()
+        .any(|argument| argument == "--glass-studio");
+    let glass_enabled = glass_studio || arguments.iter().any(|argument| argument == "--glass");
     let light_enabled = arguments.iter().any(|argument| argument == "--light");
     let menu_open = arguments.iter().any(|argument| argument == "--menu");
     let island_open = arguments.iter().any(|argument| argument == "--island");
@@ -2280,6 +2241,7 @@ fn main() -> eframe::Result {
         Box::new(move |_| {
             let mut glass = glass_demo::GlassDemo::default();
             glass.enabled = glass_enabled;
+            glass.reveal_studio = glass_studio;
             let mut lighting = lighting_demo::LightingDemo::default();
             if light_enabled {
                 lighting.enable_surfaces();

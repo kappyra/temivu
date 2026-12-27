@@ -1,7 +1,17 @@
 use egui::{Align2, Color32, CornerRadius, FontId, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
+use temivu::adaptive::{
+    self,
+    egui_taffy::{
+        TuiBuilderLogic,
+        taffy::{
+            self,
+            prelude::{auto, length},
+        },
+    },
+};
 use temivu::{
-    Button, ButtonVariant, EffectSurface, Glass, LightQuality, LightSpill, LightTracking, Slider,
-    Switch, Theme, Vesper,
+    AdaptiveGrid, Button, ButtonSize, ButtonVariant, EffectSurface, Glass, InputMode,
+    LayoutConstraints, LightQuality, LightSpill, LightTracking, Slider, Switch, Theme, Vesper,
 };
 
 const AMBER: Color32 = Color32::from_rgb(252, 219, 180);
@@ -98,26 +108,19 @@ impl LightingDemo {
                     .show(ui, |ui| {
                         ui.label("Your own content, the same material");
                         ui.label("Glass and lighting also work around ordinary egui content.");
-                        ui.add(
+                        let field = ui.add_sized(
+                            [LayoutConstraints::read(ui).available.x, 32.0],
                             egui::TextEdit::singleline(&mut self.custom_text)
-                                .hint_text("Try a custom field")
-                                .desired_width(ui.available_width()),
+                                .hint_text("Try a custom field"),
                         );
+                        ui.ctx().accesskit_node_builder(field.id, |node| {
+                            node.set_label("Try a custom field");
+                        });
                     });
                 ui.add_space(8.0);
                 self.floating_preview(ui, theme, glass, lighting);
                 ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
-                    Button::new("Lit action", theme).lighting(lighting).show(ui);
-                    Button::new("Without lighting", theme)
-                        .variant(ButtonVariant::Outline)
-                        .lighting(None)
-                        .show(ui);
-                    Switch::new(&mut self.switch_value, theme)
-                        .label("Lit switch")
-                        .lighting(lighting)
-                        .show(ui);
-                });
+                self.actions(ui, theme, lighting);
                 ui.add_space(12.0);
                 egui::CollapsingHeader::new("Lighting settings")
                     .default_open(true)
@@ -133,6 +136,66 @@ impl LightingDemo {
                 }
             },
         );
+    }
+
+    fn actions(&mut self, ui: &mut Ui, theme: &Theme, lighting: Option<Vesper>) {
+        let input = if theme.touch {
+            InputMode::Touch
+        } else {
+            InputMode::Desktop
+        };
+        let padding = 2.0 * ButtonSize::Medium.padding(input).x;
+        let button_font = egui::TextStyle::Button.resolve(ui.style());
+        let switch_font = FontId::proportional(theme.typography.body.size);
+        let available = LayoutConstraints::read(ui).available.x;
+        let control = |label: &str, font: FontId, horizontal_space: f32| {
+            let text = ui
+                .painter()
+                .layout_no_wrap(label.to_owned(), font, theme.foreground)
+                .size()
+                .x;
+            taffy::Style {
+                // Supply intrinsic widths for these custom widgets before the
+                // first sizing pass. The row can then wrap whole controls.
+                min_size: taffy::Size {
+                    width: length((text + horizontal_space).ceil().min(available)),
+                    height: auto(),
+                },
+                flex_shrink: 0.0,
+                ..Default::default()
+            }
+        };
+        let lit = control("Lit action", button_font.clone(), padding);
+        let plain = control("Without lighting", button_font, padding);
+        let toggle = control("Lit switch", switch_font, 51.0 + 8.0);
+        let id = ui.make_persistent_id("vesper-actions");
+        adaptive::taffy(ui, id)
+            .style(taffy::Style {
+                flex_wrap: taffy::FlexWrap::Wrap,
+                align_items: taffy::AlignItems::CENTER,
+                gap: taffy::Size {
+                    width: length(8.0),
+                    height: length(6.0),
+                },
+                ..Default::default()
+            })
+            .show(|tui| {
+                tui.id("action").style(lit).ui(|ui| {
+                    Button::new("Lit action", theme).lighting(lighting).show(ui);
+                });
+                tui.id("plain").style(plain).ui(|ui| {
+                    Button::new("Without lighting", theme)
+                        .variant(ButtonVariant::Outline)
+                        .lighting(None)
+                        .show(ui);
+                });
+                tui.id("switch").style(toggle).ui(|ui| {
+                    Switch::new(&mut self.switch_value, theme)
+                        .label("Lit switch")
+                        .lighting(lighting)
+                        .show(ui);
+                });
+            });
     }
 
     fn floating_preview(
@@ -245,8 +308,16 @@ impl LightingDemo {
     fn neighbors(&self, ui: &mut Ui, theme: &Theme) {
         ui.label(egui::RichText::new("Connected surfaces").strong());
         ui.label("Move across the dark tile. Nearby edges catch the same light.");
-        let (stage, _) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 192.0), Sense::hover());
+        let width = LayoutConstraints::read(ui).available.x;
+        let margin = (width * 0.05).min(14.0);
+        let grid = AdaptiveGrid::new(128.0)
+            .max_columns(2)
+            .layout(width - 2.0 * margin, 2);
+        let stacked = grid.columns == 1;
+        let (stage, _) = ui.allocate_exact_size(
+            egui::vec2(width, if stacked { 252.0 } else { 192.0 }),
+            Sense::hover(),
+        );
         if !ui.is_rect_visible(stage) {
             return;
         }
@@ -268,11 +339,21 @@ impl LightingDemo {
                 base,
             );
         }
-        let inner = stage.shrink(14.0);
+        let inner = stage.shrink(margin);
         let gap = 12.0;
-        let left_width = ((inner.width() - gap) * 0.48).max(1.0);
-        let emitter = Rect::from_min_size(inner.min, egui::vec2(left_width, inner.height()));
-        let right = Rect::from_min_max(egui::pos2(emitter.right() + gap, inner.top()), inner.max);
+        let emitter = Rect::from_min_size(
+            inner.min,
+            egui::vec2(
+                grid.column_width,
+                if stacked { 72.0 } else { inner.height() },
+            ),
+        );
+        let receivers = if stacked {
+            egui::pos2(inner.left(), emitter.bottom() + gap)
+        } else {
+            egui::pos2(inner.left() + grid.column_x(1), inner.top())
+        };
+        let right = Rect::from_min_max(receivers, inner.max);
         // Register the receiving objects first to demonstrate same-frame sharing
         // independent of the source's drawing order.
         for (index, (label, fill)) in [
@@ -490,12 +571,19 @@ impl LightingDemo {
             }
         }
 
-        let width = ui.available_width();
-        let columns = if width < 420.0 { 4 } else { 8 };
+        let width = LayoutConstraints::read(ui).available.x;
         let gap = 6.0;
-        let size = ((width - (columns - 1) as f32 * gap) / columns as f32).max(1.0);
+        let plan = AdaptiveGrid::new(40.0)
+            .max_columns(8)
+            .spacing(Vec2::splat(gap))
+            .layout(width, 24);
+        let columns = plan.columns;
+        let size = plan.column_width;
         let (grid, _) = ui.allocate_exact_size(
-            egui::vec2(width, (24 / columns) as f32 * (size + gap) - gap),
+            egui::vec2(
+                width,
+                24_usize.div_ceil(columns) as f32 * (size + gap) - gap,
+            ),
             Sense::hover(),
         );
         let corners = CornerRadius::same(12);
@@ -503,7 +591,7 @@ impl LightingDemo {
             let cell = Rect::from_min_size(
                 grid.min
                     + egui::vec2(
-                        (index % columns) as f32 * (size + gap),
+                        plan.column_x(index),
                         (index / columns) as f32 * (size + gap),
                     ),
                 Vec2::splat(size),

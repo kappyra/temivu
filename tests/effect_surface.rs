@@ -47,7 +47,7 @@ fn custom_glass_surface_fades_its_backdrop_and_retires_its_contents() {
             },
             |ui| {
                 let result = EffectSurface::new(&theme)
-                    .glass(Some(Glass::soft_prism()))
+                    .glass(Some(Glass::prism()))
                     .fade_out(FadeOut {
                         duration: Duration::from_millis(200),
                         blur_radius: 0.0,

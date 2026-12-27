@@ -35,7 +35,7 @@ use temivu::{EffectSurface, FadeOut, FadeOutState, Glass, Theme, Vesper};
 fn connection(ui: &mut egui::Ui, theme: &Theme, visible: bool, fade: &mut FadeOutState) {
     EffectSurface::new(theme)
         .id_salt("connection-status")
-        .glass(Some(Glass::soft_prism()))
+        .glass(Some(Glass::prism()))
         .lighting(Some(Vesper::subtle()))
         .fade_out(FadeOut {
             duration: Duration::from_millis(200),

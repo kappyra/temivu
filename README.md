@@ -88,7 +88,9 @@ Create a theme such as `Theme::light()` in the host, apply it to the egui contex
 - [Component inventory and coverage](docs/COVERAGE.md)
 - [Navigation menus and responsive presentation](docs/NAVIGATION_MENU.md)
 - [Motion system and custom animation API](docs/MOTION.md)
-- [Shared element transitions](docs/SHARED_ELEMENT.md)
+- [Animation and effect APIs](docs/EFFECTS.md)
+- [Adaptive layout](docs/ADAPTIVE_LAYOUT.md)
+- [Relay shared-element transitions](docs/SHARED_ELEMENT.md)
 - [Droplet motion](docs/LIQUID_MOTION.md)
 - [Optional glass surfaces](docs/GLASS.md)
 - [Floating surfaces and responsive geometry](docs/FLOATING_SURFACES.md)
@@ -101,4 +103,4 @@ The showcase recording was captured on Linux. The showcase can also be [built fo
 
 ## License
 
-Temivu is distributed under the [MIT License](LICENSE). The [third-party notices](THIRD_PARTY_NOTICES.md) preserve Forui attribution and the terms for bundled fonts and other assets. The [first public release](https://github.com/kappyra/temivu/releases/tag/v0.0.0) remains available as a [source ZIP](https://github.com/kappyra/temivu/releases/download/v0.0.0/temivu-v0.0.0-source.zip).
+Copyright (c) 2026 Nguyen Vu Tien Thanh(kappyra). Temivu is distributed under the [MIT License](LICENSE). The [third-party notices](THIRD_PARTY_NOTICES.md) preserve Forui attribution and the terms for bundled fonts and other assets. The [first public release](https://github.com/kappyra/temivu/releases/tag/v0.0.0) remains available as a [source ZIP](https://github.com/kappyra/temivu/releases/download/v0.0.0/temivu-v0.0.0-source.zip).

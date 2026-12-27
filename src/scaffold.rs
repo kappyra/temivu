@@ -112,12 +112,13 @@ impl<'a> Scaffold<'a> {
         if let Some(header) = floating_header {
             let ctx = ui.ctx();
             let viewport = ctx.content_rect();
+            let profile = crate::Glass::context(ctx).map(|_| crate::GlassProfile::Floating);
             let inset = (viewport.width() * 0.04).clamp(8.0, 20.0);
             let gap = if viewport.width() < 600.0 { 12.0 } else { 10.0 };
             let frame = self.header_frame.unwrap_or_else(|| {
                 Frame::new()
                     .fill(self.theme.card)
-                    .stroke(Stroke::new(1.0, self.theme.border))
+                    .stroke(profile.map_or(Stroke::NONE, |_| Stroke::new(1.0, self.theme.border)))
                     .inner_margin(Margin::symmetric(6, 3))
                     .corner_radius(SurfaceShape::Control.radius(vec2(300.0, 56.0)))
             });
@@ -128,7 +129,6 @@ impl<'a> Scaffold<'a> {
                 .fade_in(false)
                 .show(ctx, |ui| {
                     let frame = crate::glass::floating_frame(ctx, self.theme, frame);
-                    let profile = crate::Glass::context(ctx).map(|_| crate::GlassProfile::Floating);
                     let lighting = crate::Vesper::context(ui.ctx());
                     crate::glass::show_frame(ui, self.theme, frame, profile, lighting, |ui| {
                         ui.set_width(width);

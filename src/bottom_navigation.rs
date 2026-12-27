@@ -231,10 +231,12 @@ impl<'a> FloatingNavigation<'a> {
             return None;
         }
         let theme = self.theme;
+        let ctx = ui.ctx();
+        let glass = crate::Glass::context(ctx);
         let frame = self.frame.unwrap_or_else(|| {
             egui::Frame::new()
                 .fill(theme.card)
-                .stroke(egui::Stroke::new(1.0, theme.border))
+                .stroke(glass.map_or(egui::Stroke::NONE, |_| egui::Stroke::new(1.0, theme.border)))
                 .inner_margin(egui::Margin::same(5))
                 .corner_radius(255)
                 .shadow(egui::epaint::Shadow {
@@ -244,8 +246,6 @@ impl<'a> FloatingNavigation<'a> {
                     color: Color32::from_black_alpha(if theme.dark { 100 } else { 39 }),
                 })
         });
-        let ctx = ui.ctx();
-        let glass = crate::Glass::context(ctx);
         let lighting = self.lighting.unwrap_or_else(|| Vesper::context(ctx));
         let mut frame = crate::glass::floating_frame(ctx, theme, frame);
         if glass.is_some() && self.frame.is_none() {
@@ -453,7 +453,9 @@ impl<'a> FloatingNavigation<'a> {
                         color,
                     );
                 }
-                response.clone().on_hover_text(item.label);
+                if compact || glass.is_some() {
+                    response.clone().on_hover_text(item.label);
+                }
                 if enabled && response.clicked() {
                     clicked = Some(item.id);
                 }

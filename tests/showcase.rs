@@ -68,6 +68,45 @@ fn navigation_remains_usable_in_a_narrow_viewport() {
 }
 
 #[test]
+fn vesper_controls_reflow_and_keep_their_state_after_resize() {
+    let mut harness = harness();
+    let rects = |h: &Harness<'_, showcase::Showcase>| {
+        ["Lit action", "Without lighting", "Lit switch"].map(|label| h.get_by_label(label).rect())
+    };
+    let wide = rects(&harness);
+    assert!(wide.windows(2).all(|pair| pair[0].right() < pair[1].left()));
+    harness.set_size(egui::vec2(320.0, 3500.0));
+    harness.run_steps(6);
+    assert!(
+        rects(&harness)
+            .iter()
+            .all(|rect| rect.left() >= 0.0 && rect.right() <= 320.0)
+    );
+    let narrow = rects(&harness);
+    assert!(narrow[2].top() > narrow[0].top() + 20.0);
+    let field = harness
+        .get_by_role_and_label(egui::accesskit::Role::TextInput, "Try a custom field")
+        .rect();
+    assert!(field.left() >= 0.0 && field.right() <= 320.0);
+    harness.get_by_label("Lit switch").click();
+    harness.run_steps(4);
+    harness.set_size(egui::vec2(900.0, 2600.0));
+    harness.run_steps(6);
+    assert!(
+        rects(&harness)
+            .windows(2)
+            .all(|pair| pair[0].right() < pair[1].left())
+    );
+    assert_eq!(
+        harness
+            .get_by_label("Lit switch")
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+}
+
+#[test]
 fn phone_safe_area_keeps_both_floating_menus_and_dock_reachable() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(320.0, 640.0))
@@ -860,12 +899,29 @@ fn showcase_glass_is_optional_and_yields_to_high_contrast() {
     assert!(temivu::Glass::context(&harness.ctx).is_none());
     harness.get_by_label("Glass surfaces").click();
     harness.run_steps(3);
-    assert!(temivu::Glass::context(&harness.ctx).is_some());
+    assert_eq!(
+        temivu::Glass::context(&harness.ctx),
+        Some(temivu::Glass::soft_prism())
+    );
     harness.get_by_label("Glass tint");
     harness.get_by_label("Frost glassmorphism");
     harness.get_by_label("Clear Frost glassmorphism");
+    harness.get_by_label("Soft Prism optical glass");
     harness.get_by_label("Move backdrop");
     harness.get_by_label("Prism optical glass");
+    harness.get_by_label("Frost tint");
+    harness.get_by_label("Clear Frost tint");
+    harness.get_by_label("Soft Prism tint");
+    harness.get_by_label("Prism tint");
+    harness.get_by_label("Menu glass sample").click();
+    harness.run_steps(3);
+    assert_eq!(
+        harness
+            .get_by_label("Menu glass sample")
+            .accesskit_node()
+            .is_selected(),
+        Some(true)
+    );
 
     harness.get_by_label("Clear Frost").click();
     harness.run_steps(3);
@@ -978,6 +1034,7 @@ fn touch_overscroll_resists_drag_and_returns_to_edge() {
     }
 
     let end = start + egui::vec2(0.0, 240.0);
+    assert!(heading(&harness) - initial <= 48.0);
     step(
         &mut harness,
         vec![
@@ -1021,7 +1078,7 @@ fn page_end_bounces_on_trackpad_and_touch_and_settles() {
     harness.event(scroll(0.0, egui::TouchPhase::Start));
     harness.event(scroll(-110.0, egui::TouchPhase::Move));
     harness.run_steps(4);
-    assert!(marker(&harness) < resting - 10.0);
+    assert!((10.0..=48.0).contains(&(resting - marker(&harness))));
     harness.event(scroll(0.0, egui::TouchPhase::End));
     harness.run_steps(90);
     assert!((marker(&harness) - resting).abs() < 1.0);
@@ -1053,7 +1110,7 @@ fn page_end_bounces_on_trackpad_and_touch_and_settles() {
     }
     let pulled = marker(&harness);
     assert!(
-        pulled < resting - 10.0 && pulled > resting - 180.0,
+        (10.0..=48.0).contains(&(resting - pulled)),
         "bottom pull should move the content with resistance: {resting} to {pulled}"
     );
     let end = start - egui::vec2(0.0, 180.0);

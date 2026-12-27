@@ -119,17 +119,15 @@ pub fn show(state: &mut DemoState, ui: &mut Ui, theme: &Theme) {
             .max_chars(64)
             .show(ui);
     });
-    let width = ui.available_width();
-    let columns = if width >= 680.0 {
-        6
-    } else if width >= 312.0 {
-        3
-    } else {
-        2
-    };
-    for row in Category::ALL.chunks(columns) {
-        ui.columns(columns, |cells| {
-            for (cell, &(group, label)) in cells.iter_mut().zip(row) {
+    temivu::AdaptiveGrid::new(98.0)
+        .max_columns(6)
+        .spacing(egui::Vec2::splat(8.0))
+        .show(
+            ui,
+            "catalog-categories",
+            Category::ALL.len(),
+            |ui, index| {
+                let (group, label) = Category::ALL[index];
                 if Button::new(label, theme)
                     .variant(
                         if state.catalog_query.trim().is_empty() && group == state.catalog_group {
@@ -138,16 +136,15 @@ pub fn show(state: &mut DemoState, ui: &mut Ui, theme: &Theme) {
                             ButtonVariant::Outline
                         },
                     )
-                    .show(cell)
+                    .show(ui)
                     .clicked()
                 {
                     state.catalog_group = group;
                     state.catalog_query.clear();
-                    cell.ctx().request_repaint();
+                    ui.ctx().request_repaint();
                 }
-            }
-        });
-    }
+            },
+        );
     ui.add_space(10.0);
     let query = state.catalog_query.trim().to_lowercase();
     let mut found = false;

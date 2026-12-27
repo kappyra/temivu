@@ -275,3 +275,87 @@ fn glass_presets_can_share_a_context_and_nest() {
     assert!(clear_frost.tuning.blur < frost.tuning.blur);
     assert!(clear_frost.tuning.rim < frost.tuning.rim);
 }
+#[test]
+fn glass_buttons_light_with_vesper_and_keep_press_strokes_off() {
+    use egui_kittest::{Harness, kittest::Queryable};
+    use temivu::{Button, ButtonVariant, Vesper};
+
+    let theme = Theme::light();
+    let mut harness = Harness::builder().with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, clicks: &mut usize| {
+            for (label, material) in [("Matte", Glass::frost()), ("Lens", Glass::prism())] {
+                if Button::new(label, &theme)
+                    .variant(ButtonVariant::Outline)
+                    .glass(Some(material))
+                    .show(ui)
+                    .clicked()
+                {
+                    *clicks += 1;
+                }
+            }
+        },
+        0,
+    );
+    Glass::set_renderer(&harness.ctx, Some(Arc::new(TestRenderer)));
+    harness.run_steps(3);
+    assert_eq!(Glass::context(&harness.ctx), None);
+    assert!(Vesper::context(&harness.ctx).is_none());
+    let pose = harness.get_by_label("Lens").rect();
+    let pos = pose.center();
+    let primary = |pressed| egui::Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: egui::Modifiers::NONE,
+    };
+    harness.event(egui::Event::PointerMoved(pos));
+    harness.event(primary(true));
+    harness.run_steps(6);
+
+    fn inspect(shape: &Shape, bounds: Rect, lit: &mut bool) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|shape| inspect(shape, bounds, lit)),
+            Shape::Rect(shape) if bounds.intersects(shape.rect) => assert!(shape.stroke.is_empty()),
+            Shape::Mesh(mesh)
+                if mesh.vertices.iter().any(|v| {
+                    bounds.contains(v.pos) && v.color.a() == 0 && v.color != Color32::TRANSPARENT
+                }) =>
+            {
+                *lit = true
+            }
+            _ => (),
+        }
+    }
+    let mut lit = false;
+    for entry in &harness.output().shapes {
+        inspect(&entry.shape, pose, &mut lit);
+    }
+    assert!(
+        lit,
+        "the held Glass button should paint Vesper into its background"
+    );
+    let callbacks: Vec<_> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|entry| region(&entry.shape))
+        .collect();
+    let [frost, prism] = callbacks.as_slice() else {
+        panic!("expected callbacks for all glass buttons");
+    };
+    assert_eq!(frost.mode, GlassMode::Frost);
+    assert_eq!(prism.mode, GlassMode::Prism);
+    let primitives = harness.ctx.tessellate(
+        harness.output().shapes.clone(),
+        harness.output().pixels_per_point,
+    );
+    assert!(primitives.iter().any(|entry| {
+        let egui::epaint::Primitive::Callback(callback) = &entry.primitive else {
+            return false;
+        };
+        callback.rect.center().distance(pos) < 1.0 && callback.rect.width() < pose.width()
+    }));
+    harness.event(primary(false));
+    harness.run_steps(4);
+    assert_eq!(*harness.state(), 1);
+}

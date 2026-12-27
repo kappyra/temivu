@@ -284,6 +284,36 @@ impl Glass {
         frame: Frame,
         backdrop: Option<GlassBackdrop>,
     ) {
+        self.paint_into(painter, theme, rect, frame, backdrop, |shape| {
+            painter.add(shape);
+        });
+    }
+
+    /// Build the glass background for a reserved paint slot under widget content.
+    pub fn shape(
+        self,
+        painter: &Painter,
+        theme: &Theme,
+        rect: Rect,
+        frame: Frame,
+        backdrop: Option<GlassBackdrop>,
+    ) -> Shape {
+        let mut parts = Vec::with_capacity(4);
+        self.paint_into(painter, theme, rect, frame, backdrop, |shape| {
+            parts.push(shape)
+        });
+        Shape::Vec(parts)
+    }
+
+    fn paint_into(
+        self,
+        painter: &Painter,
+        theme: &Theme,
+        rect: Rect,
+        frame: Frame,
+        backdrop: Option<GlassBackdrop>,
+        mut add: impl FnMut(Shape),
+    ) {
         if !rect.is_finite() || !rect.is_positive() || !painter.is_visible() {
             return;
         }
@@ -293,7 +323,7 @@ impl Glass {
         let frame = self.tinted_frame(theme, frame, has_backdrop || live.is_some());
         let corners = frame.corner_radius.into();
         if let Some(renderer) = &live {
-            painter.add(self.live_shape(
+            add(self.live_shape(
                 renderer.as_ref(),
                 rect,
                 corners,
@@ -302,7 +332,7 @@ impl Glass {
             ));
         }
         if frame.shadow.color != Color32::TRANSPARENT {
-            painter.add(frame.shadow.as_shape(rect, frame.corner_radius));
+            add(frame.shadow.as_shape(rect, frame.corner_radius).into());
         }
         if let Some(backdrop) =
             backdrop.filter(|_| live.is_none() && has_backdrop && frame.fill.a() < 255)
@@ -339,17 +369,18 @@ impl Glass {
             for i in 1..RING - 1 {
                 mesh.add_triangle(core, core + i, core + i + 1);
             }
-            painter.add(Shape::mesh(mesh));
+            add(Shape::mesh(mesh));
         }
-        painter.rect(
+        add(egui::epaint::RectShape::new(
             rect,
             frame.corner_radius,
             frame.fill,
             frame.stroke,
             StrokeKind::Inside,
-        );
+        )
+        .into());
         if live.is_none() {
-            painter.add(self.rim(theme, rect, corners, 0.8));
+            add(self.rim(theme, rect, corners, 0.8));
         }
     }
 

@@ -1,5 +1,5 @@
 //! A first, intentionally incomplete port of Forui's button.
-use crate::{Sizes, SlideSelect, SurfaceShape, Theme, Vesper};
+use crate::{Glass, LightSurface, Sizes, SlideSelect, SurfaceShape, Theme, Vesper};
 use egui::{Color32, Response, RichText, Stroke, Ui, Vec2};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,6 +71,7 @@ pub struct Button<'a> {
     icon: Option<&'a str>,
     radius: Option<u8>,
     lighting: Option<Option<Vesper>>,
+    glass: Option<Glass>,
     slide: Option<SlideSelect>,
 }
 
@@ -90,6 +91,7 @@ impl<'a> Button<'a> {
             icon: None,
             radius: None,
             lighting: None,
+            glass: None,
             slide: None,
         }
     }
@@ -125,6 +127,14 @@ impl<'a> Button<'a> {
     /// Override the inherited lighting. Pass `None` to disable it for this button.
     pub fn lighting(mut self, lighting: Option<Vesper>) -> Self {
         self.lighting = Some(lighting);
+        self
+    }
+
+    /// Use a glass material for this button, independently of other surfaces.
+    /// Glass buttons use the context's Vesper style or its subtle preset.
+    /// Use [`Self::lighting`] to override it. Focus uses an underline.
+    pub fn glass(mut self, glass: Option<Glass>) -> Self {
+        self.glass = glass;
         self
     }
 
@@ -167,6 +177,7 @@ impl<'a> Button<'a> {
             ),
         };
         let height = self.size.height(self.input);
+        let foreground = self.glass.map_or(foreground, |_| self.theme.foreground);
         let default_radius = SurfaceShape::Control.radius(Vec2::splat(height));
         let radius = self.radius.unwrap_or(default_radius).min(default_radius);
         let hover_fill = match self.variant {
@@ -194,6 +205,32 @@ impl<'a> Button<'a> {
                     .size(self.theme.typography.body.size)
                     .color(foreground),
             )
+        };
+        let padding = self.size.padding(self.input);
+        let content = if ui.layout().is_horizontal()
+            && ui.layout().main_wrap()
+            && ui.wrap_mode() == egui::TextWrapMode::Wrap
+        {
+            let width = ui.available_width();
+            let label = content.clone().into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                width,
+                egui::TextStyle::Button,
+            );
+            let button_width = (label.size().x + 2.0 * padding.x).max(height);
+            // The visual-transform scope measures from the current cursor.
+            // Wrap the entire button in the parent before entering that scope.
+            if button_width.min(width) > ui.available_size_before_wrap().x {
+                ui.end_row();
+            }
+            if button_width <= width {
+                label.into()
+            } else {
+                content
+            }
+        } else {
+            content
         };
         let press_key = ui.next_auto_id().with("temivu-button-press");
         let previous = ui
@@ -238,6 +275,11 @@ impl<'a> Button<'a> {
             .frame(true)
             .corner_radius(radius)
             .min_size(Vec2::splat(height));
+        let button = if self.glass.is_some() {
+            button.fill(Color32::TRANSPARENT).stroke(Stroke::NONE)
+        } else {
+            button
+        };
         let button = if self.slide.is_some() {
             button.sense(egui::Sense::click_and_drag())
         } else {
@@ -248,7 +290,7 @@ impl<'a> Button<'a> {
         let mut response = ui
             .with_visual_transform(transform, |ui| {
                 ui.spacing_mut().interact_size.y = height;
-                ui.spacing_mut().button_padding = self.size.padding(self.input);
+                ui.spacing_mut().button_padding = padding;
                 let widgets = &mut ui.visuals_mut().widgets;
                 widgets.inactive.weak_bg_fill = surface;
                 widgets.hovered.weak_bg_fill = surface;
@@ -263,17 +305,38 @@ impl<'a> Button<'a> {
                     visual.bg_stroke = Stroke::new(1.0, border);
                     visual.expansion = 0.0;
                 }
+                let background = self.glass.map(|_| ui.painter().add(egui::Shape::Noop));
                 let start = paint_start(ui.ctx(), ui.layer_id());
                 let response = ui.add_enabled(self.enabled, button);
                 deform_paint(ui.ctx(), ui.layer_id(), start, press);
-                if let Some(style) = self.lighting.unwrap_or_else(|| Vesper::context(ui.ctx())) {
-                    if let Some(light) = style.interactive_shape_on(
+                let corners = crate::motion::press_corners(response.rect, radius.into(), press);
+                let (start, material) = if let (Some(glass), Some(slot)) = (self.glass, background)
+                {
+                    let frame = egui::Frame::new()
+                        .fill(self.theme.card)
+                        .corner_radius(egui::CornerRadius::from(corners));
+                    ui.painter().set(
+                        slot,
+                        glass.shape(ui.painter(), self.theme, response.rect, frame, None),
+                    );
+                    (slot, LightSurface::Glass)
+                } else {
+                    (start, fill.into())
+                };
+                let lighting = self.lighting.unwrap_or_else(|| {
+                    Vesper::context(ui.ctx()).or_else(|| self.glass.map(|_| Vesper::subtle()))
+                });
+                if let Some(mut style) = lighting {
+                    if self.glass.is_some() && (pressed || press > 0.01) {
+                        style.effects.edge = false;
+                    }
+                    if let Some(light) = style.interactive_shape_for(
                         ui.painter(),
                         self.theme,
                         &response,
                         response.rect,
-                        crate::motion::press_corners(response.rect, radius.into(), press),
-                        fill,
+                        corners,
+                        material,
                     ) {
                         // egui paints the button frame first. Keep the label and
                         // focus treatment above the interaction mesh.
@@ -293,9 +356,9 @@ impl<'a> Button<'a> {
                             ui.painter(),
                             response.id,
                             response.rect,
-                            crate::motion::press_corners(response.rect, radius.into(), press),
+                            corners,
                             &style,
-                            fill,
+                            material,
                             self.theme.card,
                             start,
                         );
@@ -316,6 +379,9 @@ impl<'a> Button<'a> {
             .data_mut(|data| data.insert_temp(press_key, (response.rect, response.id)));
         let painted = transform.mul_rect(response.rect);
         crate::motion::remember_anchor(&response, painted);
+        let (surface, border) = self.glass.map_or((surface, border), |_| {
+            (self.theme.card, Color32::TRANSPARENT)
+        });
         crate::motion::remember_anchor_material(
             &response,
             (surface.a() > 0).then_some(crate::motion::AnchorMaterial {
@@ -328,6 +394,15 @@ impl<'a> Button<'a> {
             ui.ctx().accesskit_node_builder(response.id, |node| {
                 node.set_label(self.text);
             });
+        }
+        if self.glass.is_some() {
+            if response.has_focus() {
+                let point = egui::pos2(painted.center().x, painted.bottom() - 3.5);
+                let half = Vec2::new((painted.width() * 0.25).min(9.0), 0.0);
+                ui.painter()
+                    .line_segment([point - half, point + half], Stroke::new(1.5, foreground));
+            }
+            return response;
         }
         let attention = crate::motion::animate_bool(
             ui.ctx(),

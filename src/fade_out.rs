@@ -1,6 +1,6 @@
 //! Paint-only fade and defocus for a previously visible surface.
 use crate::{GlassRegion, Theme, glass, liquid::fade_shape};
-use egui::{LayerId, Rect, Shape, Ui, ViewportId, epaint::ClippedShape, vec2};
+use egui::{InnerResponse, LayerId, Rect, Shape, Ui, ViewportId, epaint::ClippedShape, vec2};
 use std::time::Duration;
 
 /// Controls how a surface fades when it is removed from the UI.
@@ -29,7 +29,7 @@ struct Snapshot {
     glass: Option<GlassRegion>,
 }
 
-/// Keep one state per [`crate::EffectSurface`] that uses a fade-out.
+/// Keep one state per custom surface or [`crate::EffectSurface`] that fades out.
 #[derive(Clone, Debug, Default)]
 pub struct FadeOutState {
     snapshot: Option<Snapshot>,
@@ -42,9 +42,31 @@ impl FadeOutState {
         self.snapshot.is_some()
     }
 
-    pub(crate) fn reset(&mut self) {
+    /// Drop the recorded paint and cancel a running exit.
+    pub fn reset(&mut self) {
         self.snapshot = None;
         self.started_at = None;
+    }
+
+    /// Show any egui content while visible and play a paint-only exit when hidden.
+    /// Call from the same UI layer each frame. For live glass callbacks, use
+    /// [`crate::EffectSurface::show_with_fade`] so the material can be repainted.
+    pub fn show<R>(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        fade: FadeOut,
+        visible: bool,
+        add: impl FnOnce(&mut Ui) -> R,
+    ) -> Option<InnerResponse<R>> {
+        if !visible {
+            self.paint(ui, theme, fade);
+            return None;
+        }
+        let start = Self::paint_start(ui, theme, fade);
+        let shown = ui.scope(add);
+        self.capture(ui, start, shown.response.rect, None);
+        Some(shown)
     }
 
     pub(crate) fn paint_start(ui: &Ui, theme: &Theme, fade: FadeOut) -> Option<usize> {

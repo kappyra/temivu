@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file. The project
 is experimental until 1.0; APIs may change between releases.
 
+## Unreleased
+
+- Restored the four glass materials — Frost, Clear Frost, Soft Prism and Prism —
+  with their original live backdrop optics, tint and rim treatments. The Glass
+  studio compares all four over a contrast chart or photograph and keeps the
+  interactive Glass buttons.
+
 ## [0.1.9] - 2026-11-24
 
 - Added the interactive Temivu Showcase on GitHub Pages using the same egui

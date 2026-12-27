@@ -9,13 +9,15 @@ publish = false
 
 [dependencies]
 egui = { version = "=0.37.0", features = ["default_fonts"] }
+egui_taffy = { version = "=0.16.0", optional = true }
 
 [dev-dependencies]
 egui_kittest = "=0.37.0"
 
 [features]
 default = []
-demo = ["dep:eframe", "dep:image", "dep:wasm-bindgen", "dep:wasm-bindgen-futures"]
+adaptive-taffy = ["dep:egui_taffy"]
+demo = ["adaptive-taffy", "dep:eframe", "dep:image", "dep:wasm-bindgen", "dep:wasm-bindgen-futures"]
 android-showcase = ["demo", "dep:android-activity", "eframe/android-native-activity"]
 
 [dependencies.image]

@@ -94,6 +94,26 @@ fn touch_theme_uses_touch_button_size_by_default() {
 }
 
 #[test]
+fn wrapped_rows_move_the_whole_button_when_its_label_fits_the_next_row() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(158.0, 220.0))
+        .build_ui(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Preset profile");
+                Button::new("Expressive", &Theme::light()).show(ui);
+            });
+            Button::new("Reference", &Theme::light()).show(ui);
+        });
+    harness.run();
+    let preset = harness.get_by_label("Preset profile").rect();
+    let action = harness.get_by_label("Expressive").rect();
+    let reference = harness.get_by_label("Reference").rect();
+    assert!(action.top() >= preset.bottom());
+    assert_eq!(action.height(), reference.height());
+    assert!(action.right() <= 158.0);
+}
+
+#[test]
 fn keyboard_focus_and_enter_activate_button() {
     let mut harness = Harness::builder().build_ui_state(
         |ui, clicked| {

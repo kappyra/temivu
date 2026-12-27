@@ -1,8 +1,7 @@
 use egui::{Color32, CursorIcon, Pos2, Rect, Sense, Shape, TextureHandle, Ui, Vec2, pos2, vec2};
 use temivu::{
-    Button, ButtonVariant, SharedElementDrive, SharedElementEndpoint, SharedElementFade,
-    SharedElementFit, SharedElementPose, SharedElementSide, SharedElementSnapshot,
-    SharedElementStyle, SharedElementTransition, Theme,
+    Button, ButtonVariant, Relay, RelayDrive, RelayEndpoint, RelayFade, RelayFit, RelayPose,
+    RelaySide, RelaySnapshot, RelayStyle, Theme,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,21 +52,21 @@ struct Grab {
 }
 
 #[derive(Default)]
-pub(super) struct SharedElements {
+pub(super) struct RelayDemo {
     destination: Destination,
-    target: SharedElementSide,
-    pose: Option<SharedElementPose>,
+    target: RelaySide,
+    pose: Option<RelayPose>,
     grab: Option<Grab>,
     text: Option<TextSnapshots>,
     artwork: Option<Artwork>,
 }
 
-impl SharedElements {
+impl RelayDemo {
     pub fn show(&mut self, ui: &mut Ui, theme: &Theme) {
         super::studio_panel(
             ui,
             theme,
-            "Shared element",
+            "Relay",
             "Drag the surface horizontally to take over, or toggle it during motion.",
             |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -87,7 +86,7 @@ impl SharedElements {
                     }
                 });
                 ui.add_space(10.0);
-                let label = if self.target == SharedElementSide::Source {
+                let label = if self.target == RelaySide::Source {
                     "Expand card"
                 } else {
                     "Collapse to card"
@@ -110,22 +109,22 @@ impl SharedElements {
             Rect::from_min_size(stage.left_top() + vec2(10.0, 70.0), vec2(src_width, 82.0));
         let destination = self.destination.bounds(stage);
         let image = self.destination == Destination::Image;
-        let from = SharedElementEndpoint::new(source, 18.0, theme.card);
-        let to = SharedElementEndpoint::new(
+        let from = RelayEndpoint::new(source, 18.0, theme.card);
+        let to = RelayEndpoint::new(
             destination,
             24.0,
             if image { theme.background } else { theme.card },
         );
-        let motion = SharedElementTransition::new(response.id).style(SharedElementStyle {
+        let motion = Relay::new(response.id).style(RelayStyle {
             fade: if self.destination == Destination::Popover {
-                SharedElementFade::Cross
+                RelayFade::Cross
             } else {
-                SharedElementFade::Through
+                RelayFade::Through
             },
             fit: if image {
-                SharedElementFit::Cover
+                RelayFit::Cover
             } else {
-                SharedElementFit::Contain
+                RelayFit::Contain
             },
             scrim: Color32::from_black_alpha(if theme.dark { 42 } else { 19 }),
             ..Default::default()
@@ -143,10 +142,10 @@ impl SharedElements {
         });
         let ctx = ui.ctx();
         if reverse || handle.clicked() {
-            self.target = if self.target == SharedElementSide::Source {
-                SharedElementSide::Destination
+            self.target = if self.target == RelaySide::Source {
+                RelaySide::Destination
             } else {
-                SharedElementSide::Source
+                RelaySide::Source
             };
             self.grab = None;
         }
@@ -176,25 +175,19 @@ impl SharedElements {
                 theme,
                 from,
                 to,
-                SharedElementDrive::Follow { progress, velocity },
+                RelayDrive::Follow { progress, velocity },
             );
             if !down {
                 self.grab = None;
                 self.target = if progress + velocity * 0.13 >= 0.5 {
-                    SharedElementSide::Destination
+                    RelaySide::Destination
                 } else {
-                    SharedElementSide::Source
+                    RelaySide::Source
                 };
             }
         }
         if self.grab.is_none() {
-            pose = motion.sample(
-                ctx,
-                theme,
-                from,
-                to,
-                SharedElementDrive::SettleTo(self.target),
-            );
+            pose = motion.sample(ctx, theme, from, to, RelayDrive::SettleTo(self.target));
         }
         self.pose = pose;
         let Some(pose) = pose.filter(|_| ui.is_rect_visible(stage)) else {
@@ -224,8 +217,8 @@ impl SharedElements {
 
 struct TextSnapshots {
     key: (Destination, Color32, Color32, f32),
-    source: SharedElementSnapshot,
-    destination: SharedElementSnapshot,
+    source: RelaySnapshot,
+    destination: RelaySnapshot,
 }
 
 impl TextSnapshots {
@@ -243,7 +236,7 @@ impl TextSnapshots {
             )
         };
         let source = Rect::from_min_size(Pos2::ZERO, vec2(162.0, 82.0));
-        let source = SharedElementSnapshot::from_shapes(
+        let source = RelaySnapshot::from_shapes(
             ui.ctx(),
             source,
             [
@@ -252,7 +245,7 @@ impl TextSnapshots {
             ],
         );
         let bounds = Rect::from_min_size(Pos2::ZERO, vec2(300.0, 134.0));
-        let destination = SharedElementSnapshot::from_shapes(
+        let destination = RelaySnapshot::from_shapes(
             ui.ctx(),
             bounds,
             [
@@ -272,7 +265,7 @@ impl TextSnapshots {
 struct Artwork {
     // The tessellated content retains an ID. This handle owns its texture.
     _texture: TextureHandle,
-    content: SharedElementSnapshot,
+    content: RelaySnapshot,
 }
 
 impl Artwork {
@@ -292,7 +285,7 @@ impl Artwork {
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(size[0] as f32, size[1] as f32));
         let shape = egui::epaint::RectShape::filled(rect, 0, Color32::WHITE)
             .with_texture(texture.id(), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)));
-        let content = SharedElementSnapshot::from_shapes(ui.ctx(), rect, [shape.into()]);
+        let content = RelaySnapshot::from_shapes(ui.ctx(), rect, [shape.into()]);
         Self {
             _texture: texture,
             content,
@@ -311,8 +304,8 @@ mod tests {
             .with_size(vec2(390.0, 620.0))
             .with_step_dt(1.0 / 60.0)
             .build_ui_state(
-                |ui, state: &mut SharedElements| state.show(ui, &Theme::light()),
-                SharedElements::default(),
+                |ui, state: &mut RelayDemo| state.show(ui, &Theme::light()),
+                RelayDemo::default(),
             );
         harness
             .ctx
@@ -326,7 +319,7 @@ mod tests {
         harness.run_steps(50);
         assert_eq!(
             harness.state().pose.unwrap().settled,
-            Some(SharedElementSide::Source)
+            Some(RelaySide::Source)
         );
         harness.get_by_label("Image viewer").click();
         harness.run_steps(2);
@@ -334,7 +327,7 @@ mod tests {
         harness.run_steps(50);
         assert_eq!(
             harness.state().pose.unwrap().settled,
-            Some(SharedElementSide::Destination)
+            Some(RelaySide::Destination)
         );
         assert!(harness.state().artwork.is_some());
     }

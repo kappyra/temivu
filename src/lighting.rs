@@ -27,7 +27,7 @@ pub enum LightTracking {
 pub enum LightSurface {
     /// The actual fill of an opaque or translucent control. White skips illumination.
     Solid(Color32),
-    /// A Frost, Soft Prism, or Prism surface with a changing backdrop.
+    /// A glass surface with a changing backdrop.
     Glass,
 }
 
@@ -334,7 +334,10 @@ impl Vesper {
         self.interactive_shape_for(painter, theme, response, rect, corners, surface.into())
     }
 
-    pub(crate) fn interactive_shape_for(
+    /// Prepare the interactive light for a reserved paint slot underneath content.
+    /// This also emits pointer spill when enabled. Use [`Self::receive_on_surface`]
+    /// on other participating surfaces to carry the light across widgets.
+    pub fn interactive_shape_for(
         &self,
         painter: &Painter,
         theme: &Theme,

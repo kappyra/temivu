@@ -26,7 +26,7 @@ fn actions(ui: &mut egui::Ui, theme: &Theme, enabled: &mut bool) {
 
 Call `Vesper::set_context(ctx, None)` to remove the inherited style. Explicit widget overrides apply independently. `Vesper::subtle()` is the default preset. `Vesper::expressive()` increases reach and enables spring tracking and a short trailing highlight. The individual `LightEffects` flags select pointer follow, edge light, scattering, flow, particles, and depth. Set `color` to choose an additive light tint or leave it at `None` for white light. The style also exposes intensity, opacity, radius, softness, propagation speed, attenuation, inertia, and elevation.
 
-For custom widgets, paint the light between the background and foreground. Supply the same rectangle and corners used for the background. `paint_on` takes the actual fill. Dark and pale colored fills brighten according to available contrast. A white fill skips the highlight. `paint` uses the theme card as its fill hint. For Frost, Soft Prism and Prism, use `paint_on_surface` with `LightSurface::Glass`. `EffectSurface` picks up the glass material from its own `glass` option.
+For custom widgets, paint the light between the background and foreground. Supply the same rectangle and corners used for the background. `paint_on` takes the actual fill. Dark and pale colored fills brighten according to available contrast. A white fill skips the highlight. `paint` uses the theme card as its fill hint. For glass materials, use `paint_on_surface` with `LightSurface::Glass`. `EffectSurface` picks up the glass material from its own `glass` option.
 
 ```rust
 use temivu::{Theme, Vesper};
