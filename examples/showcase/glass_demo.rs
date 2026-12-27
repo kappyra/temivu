@@ -491,8 +491,8 @@ impl Artwork {
                 .corner_radius(radius),
             backdrop,
         );
-        let lighting = Vesper::context(ui.ctx())
-            .or_else(|| (!preset.is_frost()).then(Vesper::subtle));
+        let lighting =
+            Vesper::context(ui.ctx()).or_else(|| (!preset.is_frost()).then(Vesper::subtle));
         if let Some(lighting) = lighting {
             lighting.paint_on_surface(
                 painter,
