@@ -18,7 +18,7 @@ egui_kittest = "=0.37.0"
 default = []
 adaptive-taffy = ["dep:egui_taffy"]
 demo = ["adaptive-taffy", "dep:eframe", "dep:image", "dep:wasm-bindgen", "dep:wasm-bindgen-futures"]
-android-showcase = ["demo", "dep:android-activity", "eframe/android-native-activity"]
+android-showcase = ["demo", "dep:android-activity", "dep:jni", "eframe/android-native-activity"]
 
 [dependencies.image]
 version = "=0.25.10"
@@ -50,6 +50,10 @@ required-features = ["demo"]
 version = "=0.6.1"
 optional = true
 features = ["native-activity"]
+
+[target.'cfg(target_os = "android")'.dependencies.jni]
+version = "=0.22.4"
+optional = true
 
 [[example]]
 name = "showcase_android"

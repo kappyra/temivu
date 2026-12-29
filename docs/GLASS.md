@@ -1,10 +1,13 @@
 # Glass surfaces
 
 Enable **Glass surfaces** on the Showcase Overview to choose the material used
-by navigation and overlays. **Glass studio** compares all five presets over a
-contrast chart or a photograph. Use **Use photo** to switch to the photograph
-and **Move backdrop** to see the same scene pan behind all five surfaces. Drag
-a sample to move its lens, or focus it and use the arrow keys.
+by navigation and overlays. **Glass studio** compares all five presets. It
+opens on the **Bottom bar** sample: a floating five-item navigation capsule
+over a page with a dark media band above light rows, so each material can be
+seen adapting from dark artwork to light content. **Control**, **Toolbar** and
+**Menu** samples use the contrast chart; **Use photo** switches to the
+photograph instead, and **Move backdrop** pans the scene behind all five
+surfaces. Drag a sample to move its lens, or focus it and use the arrow keys.
 
 - **Frost** diffuses fine details under an even matte tint and a fine outline.
 - **Clear Frost** keeps more of the backdrop's color and silhouette under a
@@ -15,13 +18,14 @@ a sample to move its lens, or focus it and use the arrow keys.
 - **Prism** keeps the clearer center and stronger refraction. Both prism
   presets add a thin, directional reflection over a shaded inner edge. The
   sharp and diffuse samples come from the same frame. [iOS lensing](https://developer.apple.com/videos/play/wwdc2025/219/?time=89) · [iOS 27 material refinements](https://developer.apple.com/videos/play/wwdc2026/102/?time=1363)
-- **Opal** is clear adaptive glass. It takes its color from the blurred backdrop
-  instead of a fixed palette: a light backdrop lifts to a cool pearl near-white,
-  a dark backdrop deepens into translucent navy, and a colored backdrop keeps
-  and enriches its own hue under a gentle pearl glaze. Without a live renderer
-  it falls back to static cool pearl (light) or deep navy (dark). The
-  adaptation happens in the live shader, so it changes immediately as content
-  moves behind the surface.
+- **Opal** is adaptive frosted glass. The live renderer blurs the backdrop
+  heavily and desaturates it into a milky haze: light content lifts to a cool
+  pearl, dark content deepens into translucent navy (even in a light theme),
+  and colored content keeps a muted version of its own hue under that glaze.
+  The frame fill adds only a faint theme glaze at the default tint and
+  densifies as **Glass tint** rises. Without a live renderer it falls back to
+  static cool pearl (light) or deep navy (dark). The adaptation happens in the
+  live shader, so it changes immediately as content moves behind the surface.
 
 **Glass tint** controls the strength of the surface color. **Optical settings**
 adjust blur, refraction and rim visibility for the chosen preset. High contrast
@@ -44,10 +48,12 @@ surface moves. Foreground text and controls draw on top of the glass.
 
 The floating navigation adds a soft scroll-edge fade through the viewport edge
 and uses a wider vertical blur. During a Droplet transition, the optical mask
-follows the animated bounds and corners. With a live renderer, glass is active
-from the first frame of a reveal: the frame fill starts transparent and ramps
-to the material tint, stroke and shadow, so there is no opaque white flash
-before the glass arrives. Without a renderer, the solid fallback remains.
+follows the animated bounds and corners. With a live renderer, the frame fill,
+stroke and shadow ramp from transparent from the first frame, so there is no
+opaque white flash before the glass arrives. The filtered backdrop and rim join
+once the surface is mostly grown and leave before a closing popup shrinks back
+into its trigger, which keeps small dropdown/popover transitions from showing a
+free-floating glass bubble. Without a renderer, the solid fallback remains.
 Closing fades the glass out with the same material.
 
 ```rust

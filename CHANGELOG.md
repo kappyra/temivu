@@ -7,17 +7,22 @@ is experimental until 1.0; APIs may change between releases.
 
 - Restored the four glass materials — Frost, Clear Frost, Soft Prism and Prism —
   with their original live backdrop optics, tint and rim treatments. The Glass
-  studio compares all five over a contrast chart or photograph and keeps the
+  studio compares all five with Bottom bar (default), Control, Toolbar and Menu
+  samples over a contrast chart, a page backdrop or a photograph, and keeps the
   interactive Glass buttons.
-- Added adaptive **Opal** glass: its live shader tints the lens from the
-  backdrop's lightness and color (cool pearl over light, deep navy over dark,
-  the backdrop's own hue enriched over color). Dark-theme rim and stroke
-  contrast now keep the glass edge readable
-  on black backgrounds while light-theme edges are unchanged.
-- Glass reveals are clear from the first frame: with a live renderer the glass
-  callback is active immediately and the frame fill starts transparent instead
-  of flashing an opaque card. The opaque fallback remains when no renderer is
-  installed.
+- Added adaptive frosted **Opal** glass: a heavy blur and desaturated backdrop
+  under a milky glaze that lifts to cool pearl over light content, deepens to
+  translucent navy over dark content even in a light theme, and keeps a muted
+  version of the ambient hue over color. The Glass studio opens on a Bottom
+  bar navigation capsule that shows the adaptation from dark artwork to light
+  rows. Dark-theme rim and stroke contrast now keep the glass edge readable on
+  black backgrounds while light-theme edges are unchanged.
+- Glass reveals are clear from the first frame: with a live renderer the frame
+  fill starts transparent instead of flashing an opaque card. The filtered
+  backdrop and rim join once the surface is mostly grown and leave before it
+  shrinks away, so dropdowns, popovers and toaster trays no longer show a stray
+  glass bubble while opening or closing. The opaque fallback remains when no
+  renderer is installed.
 - Added the **Pearl** reveal for centered dialogs (spring scale from center,
   fading content and surface, source-anchored dialogs keep Droplet) and the
   **Tide** bottom-sheet presentation preset.
@@ -28,6 +33,13 @@ is experimental until 1.0; APIs may change between releases.
   transparent glass callbacks when a renderer is available, a gradient fallback
   otherwise, and an overlay layer that keeps working above open menus and
   sheets.
+- Fixed the Android Showcase's soft-keyboard input. The Android example now
+  ships an IME bridge (a transparent focusable editor view, an `InputConnection`
+  forwarded through JNI into egui, and native-method registration from
+  `android_main`), and the packaging script compiles and dexes the Java bridge.
+  Composition keyboards such as Russian now type into Showcase fields; Latin
+  text, Backspace, Done and switching fields were verified on an API 37
+  emulator.
 
 ## [0.1.9] - 2026-11-24
 

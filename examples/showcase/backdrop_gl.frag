@@ -80,38 +80,32 @@ void main() {
     float luma = dot(scene, vec3(0.2126, 0.7152, 0.0722));
     vec3 color = clamp(mix(vec3(luma), scene, u_effect.w), 0.0, 1.0);
     if (u_opal.x > 0.0) {
-        // Opal is clear adaptive glass: it takes its color from the filtered
-        // backdrop instead of a fixed palette. Light scenes lift to a cool
-        // pearl, dark scenes deepen to a translucent navy, and colored scenes
-        // keep and enrich their own hue with a gentle shift toward that same
-        // ambient.
+        // Opal is frosted adaptive glass. The blur filter dissolves backdrop
+        // detail and this step desaturates it into a milky haze: light scenes
+        // lift strongly to cool pearl, dark scenes deepen to translucent navy,
+        // and colored scenes keep a soft version of their own hue under that
+        // glaze.
         float tint = u_opal.y;
         float intensity = 0.86 + 0.14 * tint;
         vec3 chroma = color - vec3(luma);
-        float color_depth = smoothstep(0.015, 0.085, length(chroma));
 
-        vec3 pearl = vec3(0.962, 0.974, 0.990);
-        vec3 navy = vec3(0.055, 0.105, 0.235);
+        vec3 pearl = vec3(0.965, 0.975, 0.990);
+        vec3 navy = vec3(0.050, 0.095, 0.215);
         float pearl_luma = dot(pearl, vec3(0.2126, 0.7152, 0.0722));
         vec3 pearl_cast = pearl - vec3(pearl_luma);
-        float to_pearl = smoothstep(0.52, 0.80, luma);
-        float to_navy = 1.0 - smoothstep(0.06, 0.42, luma);
+        float to_pearl = smoothstep(0.42, 0.74, luma);
+        float to_navy = 1.0 - smoothstep(0.05, 0.42, luma);
 
-        // Neutral backdrops: cool pearl when light, deep navy when dark.
-        vec3 neutral = color;
-        neutral = mix(neutral, pearl, 0.98 * to_pearl);
-        neutral = mix(neutral, navy, 0.90 * to_navy);
+        // Only a little backdrop chroma survives the frost. Light content
+        // lifts its luma strongly toward pearl while keeping a hint of its
+        // hue; dark content deepens into navy.
+        float lift = 0.97 * to_pearl;
+        vec3 frosted = vec3(mix(luma, pearl_luma, lift))
+            + chroma * 0.52 * (1.0 - 0.55 * to_pearl)
+            + pearl_cast * (0.65 * to_pearl);
+        frosted = mix(frosted, navy, 0.90 * to_navy);
 
-        // Colored backdrops: keep the hue, enrich chroma, and glaze with the
-        // pearl ambient on light scenes without replacing the color.
-        vec3 colored = vec3(luma) + chroma * (1.15 + 0.25 * tint);
-        colored = vec3(mix(luma, pearl_luma, 0.92 * to_pearl))
-            + (colored - vec3(luma)) * (1.0 - 0.25 * to_pearl)
-            + pearl_cast * (0.60 * to_pearl);
-        colored = mix(colored, navy, 0.34 * to_navy);
-
-        vec3 adapted = mix(neutral, colored, color_depth);
-        color = clamp(mix(color, adapted, u_opal.x * intensity), 0.0, 1.0);
+        color = clamp(mix(color, frosted, u_opal.x * intensity), 0.0, 1.0);
     }
     color = mix(color * (1.0 - shade), vec3(1.0), specular);
     float alpha = mask * u_layer.x;

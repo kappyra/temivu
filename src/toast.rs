@@ -532,10 +532,14 @@ fn toast_surface(
         SurfaceTransition::Droplet,
         true,
     );
-    (
-        glass.with_backdrop(theme, surface, rect, corners),
-        glass.region(rect, corners),
-    )
+    let region = glass
+        .region(rect, corners)
+        .map(|mut region| {
+            region.strength = (region.strength * glass.backdrop_mix()).clamp(0.0, 1.0);
+            region
+        })
+        .filter(|region| region.strength > 0.001);
+    (glass.with_backdrop(theme, surface, rect, corners), region)
 }
 
 fn toast_pose(

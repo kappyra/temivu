@@ -387,7 +387,7 @@ impl ToasterState {
                         ..egui::Margin::ZERO
                     })
                     .show(ui, |ui| {
-                        let (tray, backdrop) = if inset {
+                        let (tray, backdrop, backdrop_strength) = if inset {
                             let alpha = crate::motion::animate_bool(
                                 ui.ctx(),
                                 id.with("tray-chrome"),
@@ -406,114 +406,124 @@ impl ToasterState {
                                 glass
                                     .has_backdrop()
                                     .then_some(crate::GlassProfile::Floating),
+                                glass.backdrop_mix(),
                             )
                         } else {
-                            (egui::Frame::NONE, None)
+                            (egui::Frame::NONE, None, 0.0)
                         };
                         let lighting = crate::Vesper::context(ui.ctx());
-                        crate::glass::show_frame(ui, theme, tray, backdrop, lighting, |ui| {
-                            let overflow = self.len().saturating_sub(self.limit);
-                            let action_space = if footer.is_some() {
-                                if compact && width < 350.0 {
-                                    122.0
-                                } else {
-                                    68.0
-                                }
-                            } else {
-                                0.0
-                            };
-                            let count_space = if inset && overflow > 0 { 22.0 } else { 0.0 };
-                            egui::ScrollArea::vertical()
-                                .max_height(
-                                    (height
-                                        - action_space
-                                        - count_space
-                                        - tray.total_margin().sum().y)
-                                        .max(1.0),
-                                )
-                                .min_scrolled_height(0.0)
-                                .auto_shrink([false, true])
-                                .show(ui, |ui| {
-                                    ui.spacing_mut().item_spacing.y = 6.0;
-                                    let padding = if inset { 2.0 } else { f32::from(GUTTER) };
-                                    ui.add_space(padding);
-                                    for queued in &mut self.entries {
-                                        let QueuedToast { entry, state } = queued;
-                                        if state.is_visible() && shown >= self.limit {
-                                            continue;
-                                        }
-                                        let rendered = ui
-                                            .push_id(entry.id, |ui| {
-                                                show_toast(
-                                                    ui,
-                                                    theme,
-                                                    dismiss_label,
-                                                    entry,
-                                                    state,
-                                                    inset,
-                                                )
-                                            })
-                                            .inner;
-                                        shown += usize::from(rendered && state.is_visible());
+                        crate::glass::show_frame(
+                            ui,
+                            theme,
+                            tray,
+                            backdrop,
+                            backdrop_strength,
+                            lighting,
+                            |ui| {
+                                let overflow = self.len().saturating_sub(self.limit);
+                                let action_space = if footer.is_some() {
+                                    if compact && width < 350.0 {
+                                        122.0
+                                    } else {
+                                        68.0
                                     }
-                                    ui.add_space(padding);
-                                });
-
-                            let actions = footer.filter(|_| self.len() > 1);
-                            let opacity = labels.map_or(1.0, |_| {
-                                let target = f32::from(actions.is_some());
-                                crate::motion::MotionTrack::new(
-                                    ui.ctx(),
-                                    id.with("queue-actions"),
-                                    theme.motion,
-                                )
-                                .sample(
-                                    target,
-                                    target,
-                                    crate::motion::MotionRole::Feedback.tween(theme.motion),
-                                )
-                                .value
-                            });
-                            if let Some(labels) = actions {
-                                let (clear, view) = ui
-                                    .scope(|ui| {
-                                        ui.multiply_opacity(opacity);
-                                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                                        ui.separator();
-                                        let overflow = self.len().saturating_sub(shown);
-                                        if overflow > 0 {
-                                            ui.vertical_centered(|ui| {
-                                                ui.label(
-                                                    egui::RichText::new(format!("+{overflow}"))
-                                                        .strong()
-                                                        .color(theme.muted_foreground),
-                                                );
-                                            });
+                                } else {
+                                    0.0
+                                };
+                                let count_space = if inset && overflow > 0 { 22.0 } else { 0.0 };
+                                egui::ScrollArea::vertical()
+                                    .max_height(
+                                        (height
+                                            - action_space
+                                            - count_space
+                                            - tray.total_margin().sum().y)
+                                            .max(1.0),
+                                    )
+                                    .min_scrolled_height(0.0)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        ui.spacing_mut().item_spacing.y = 6.0;
+                                        let padding = if inset { 2.0 } else { f32::from(GUTTER) };
+                                        ui.add_space(padding);
+                                        for queued in &mut self.entries {
+                                            let QueuedToast { entry, state } = queued;
+                                            if state.is_visible() && shown >= self.limit {
+                                                continue;
+                                            }
+                                            let rendered = ui
+                                                .push_id(entry.id, |ui| {
+                                                    show_toast(
+                                                        ui,
+                                                        theme,
+                                                        dismiss_label,
+                                                        entry,
+                                                        state,
+                                                        inset,
+                                                    )
+                                                })
+                                                .inner;
+                                            shown += usize::from(rendered && state.is_visible());
                                         }
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::TOP)
-                                                .with_main_wrap(true),
-                                            |ui| {
-                                                let view = Button::new(labels.view_all, theme)
-                                                    .input_mode(notice_input(compact))
-                                                    .show(ui);
-                                                let clear = Button::new(labels.clear_all, theme)
-                                                    .input_mode(notice_input(compact))
-                                                    .variant(ButtonVariant::Ghost)
-                                                    .show(ui);
-                                                (clear.clicked(), view)
-                                            },
-                                        )
-                                        .inner
-                                    })
-                                    .inner;
-                                view_all = Some(view);
-                                if clear {
-                                    self.clear();
-                                    ui.ctx().request_repaint();
+                                        ui.add_space(padding);
+                                    });
+
+                                let actions = footer.filter(|_| self.len() > 1);
+                                let opacity = labels.map_or(1.0, |_| {
+                                    let target = f32::from(actions.is_some());
+                                    crate::motion::MotionTrack::new(
+                                        ui.ctx(),
+                                        id.with("queue-actions"),
+                                        theme.motion,
+                                    )
+                                    .sample(
+                                        target,
+                                        target,
+                                        crate::motion::MotionRole::Feedback.tween(theme.motion),
+                                    )
+                                    .value
+                                });
+                                if let Some(labels) = actions {
+                                    let (clear, view) = ui
+                                        .scope(|ui| {
+                                            ui.multiply_opacity(opacity);
+                                            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                                            ui.separator();
+                                            let overflow = self.len().saturating_sub(shown);
+                                            if overflow > 0 {
+                                                ui.vertical_centered(|ui| {
+                                                    ui.label(
+                                                        egui::RichText::new(format!("+{overflow}"))
+                                                            .strong()
+                                                            .color(theme.muted_foreground),
+                                                    );
+                                                });
+                                            }
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::TOP)
+                                                    .with_main_wrap(true),
+                                                |ui| {
+                                                    let view = Button::new(labels.view_all, theme)
+                                                        .input_mode(notice_input(compact))
+                                                        .show(ui);
+                                                    let clear =
+                                                        Button::new(labels.clear_all, theme)
+                                                            .input_mode(notice_input(compact))
+                                                            .variant(ButtonVariant::Ghost)
+                                                            .show(ui);
+                                                    (clear.clicked(), view)
+                                                },
+                                            )
+                                            .inner
+                                        })
+                                        .inner;
+                                    view_all = Some(view);
+                                    if clear {
+                                        self.clear();
+                                        ui.ctx().request_repaint();
+                                    }
                                 }
-                            }
-                        });
+                            },
+                        );
                     });
                 shown
             });

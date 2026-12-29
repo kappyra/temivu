@@ -24,10 +24,10 @@ pub enum GlassMode {
     /// Optical glass with a clearer core and a refracting bevel.
     #[default]
     Prism,
-    /// Adaptive opalescent glass. Live renderers take the tint from the
-    /// blurred backdrop: light scenes lift to a cool pearl, dark scenes deepen
-    /// to a translucent navy, and colored scenes keep and enrich their own
-    /// hue.
+    /// Adaptive frosted glass. The live renderer heavily blurs and desaturates
+    /// the backdrop, then fills the surface with milky color: light scenes
+    /// lift to a cool pearl, dark scenes deepen to a translucent navy, and
+    /// colored scenes keep their ambient hue under a pearl/navy glaze.
     Opal,
 }
 
@@ -149,11 +149,10 @@ impl Glass {
         Self::new(0.28).mode(GlassMode::SoftPrism)
     }
 
-    /// Adaptive opalescent glass that takes its tint from the live backdrop:
-    /// cool pearl over light scenes, deep navy over dark ones, and an
-    /// enriched version of a colored backdrop's own hue. Without a live
-    /// renderer it falls back to a static cool-pearl surface on a light theme
-    /// and deep navy on a dark theme.
+    /// Adaptive frosted glass: a milky pearl surface over light content, deep
+    /// translucent navy over dark content, and a softly tinted frosted glaze
+    /// over colored content. Without a live renderer it falls back to a static
+    /// cool-pearl surface on a light theme and deep navy on a dark theme.
     pub fn opal() -> Self {
         Self::new(0.2).mode(GlassMode::Opal)
     }
@@ -257,17 +256,19 @@ impl Glass {
             .flatten();
         let frame = self.tinted_frame(theme, frame, live.is_some());
         if let Some(renderer) = live {
-            return self.show_live_frame(ui, theme, frame, profile, renderer.as_ref(), add);
+            return self.show_live_frame(ui, theme, frame, profile, 1.0, renderer.as_ref(), add);
         }
         frame.show(ui, add)
     }
 
+    #[allow(clippy::too_many_arguments)] // material, profile and fade share one paint slot
     fn show_live_frame<R>(
         self,
         ui: &mut egui::Ui,
         theme: &Theme,
         frame: Frame,
         profile: GlassProfile,
+        strength: f32,
         renderer: &dyn GlassRenderer,
         add: impl FnOnce(&mut egui::Ui) -> R,
     ) -> egui::InnerResponse<R> {
@@ -278,14 +279,15 @@ impl Glass {
         let rim_slot = theme.dark.then(|| ui.painter().add(Shape::Noop));
         let response = frame.show(ui, add);
         let rect = response.response.rect - frame.outer_margin;
-        if ui.is_rect_visible(rect) {
+        let strength = (strength * ui.painter().opacity()).clamp(0.0, 1.0);
+        if strength > 0.001 && ui.is_rect_visible(rect) {
             // On dark surfaces the live lens gets the same fine sheen and
             // all-around hairline as the fallback, so its boundary reads on
             // black. Light surfaces keep their original optical rim only.
             if let Some(rim_slot) = rim_slot {
                 ui.painter().set(
                     rim_slot,
-                    self.rim(theme, rect, frame.corner_radius.into(), 0.8),
+                    self.rim(theme, rect, frame.corner_radius.into(), 0.8 * strength),
                 );
             }
             ui.painter().set(
@@ -294,7 +296,7 @@ impl Glass {
                     renderer,
                     rect,
                     frame.corner_radius.into(),
-                    ui.painter().opacity(),
+                    strength,
                     profile,
                 ),
             );
@@ -458,32 +460,34 @@ impl Glass {
             (GlassMode::Frost, true) => 0.16,
             (GlassMode::SoftPrism, true) => 0.28,
             (GlassMode::Prism, true) => 0.20,
-            // Opal's live frame fill is computed quadratically below.
-            (GlassMode::Opal, true) => 0.0,
+            // Opal's frosted fill is a subtle theme glaze; the live shader
+            // supplies the adaptive milky color that follows the backdrop.
+            (GlassMode::Opal, true) => 0.06,
             (GlassMode::Frost | GlassMode::SoftPrism, false) => 0.91,
             (GlassMode::Prism, false) => 0.85,
             (GlassMode::Opal, false) => 0.86,
         };
         let opacity = if self.mode == GlassMode::Opal && has_backdrop {
-            // Clear adaptive glass: the shader owns the tint, so the frame
-            // fill stays nearly invisible and only builds toward opaque as
-            // the tint strength rises. This keeps colored backdrops clear
-            // instead of washing them out with a fixed surface color.
-            self.tint * self.tint
+            // Keep the live glaze faint at low tint so dark content stays
+            // dark even in a light theme; raising the tint slider builds the
+            // fill toward a denser surface instead of a fixed pearl veil.
+            let t = self.tint;
+            let eased = t * t * (3.0 - 2.0 * t);
+            minimum + (0.78 - minimum) * eased
         } else {
             egui::lerp(minimum..=1.0, self.tint)
         };
         let [r, g, b] = if self.mode == GlassMode::Opal {
-            // Blend the base material toward the static opal ambient: cool
+            // Blend the base material strongly toward the opal ambient: cool
             // pearl on light themes, deep navy on dark themes. The live shader
-            // refines it from the actual backdrop; this keeps the fallback and
-            // high-tint surfaces coherent.
+            // adds the frosted backdrop color underneath; the frame fill only
+            // adds a faint pearl/navy glaze on top.
             let palette = if theme.dark {
                 [16.0, 30.0, 62.0]
             } else {
                 [238.0, 243.0, 249.0]
             };
-            let blend = if has_backdrop { 0.42 } else { 0.70 };
+            let blend = if has_backdrop { 0.85 } else { 0.70 };
             [
                 egui::lerp(r as f32..=palette[0], blend).round() as u8,
                 egui::lerp(g as f32..=palette[1], blend).round() as u8,
@@ -693,14 +697,17 @@ pub(crate) fn receive_overlay_light(
 
 /// Fades a live glass material in over an opening or closing transition.
 ///
-/// With a renderer, the filtered backdrop is active from the first frame and
-/// the material fill, stroke and shadow ramp from transparent to the selected
-/// glass material. Without a renderer the base material is left intact so
-/// content never becomes invisible.
+/// With a renderer, the material fill, stroke and shadow ramp from transparent
+/// to the selected glass material over the whole transition. The filtered
+/// backdrop only joins once the surface is mostly formed, so a growing or
+/// shrinking popup cannot show a free-floating glass bubble/lens at the
+/// trigger. Without a renderer the base material is left intact so content
+/// never becomes invisible.
 pub(crate) struct GlassTransition {
     enabled: bool,
     live: Option<(Glass, Arc<dyn GlassRenderer>)>,
     mix: f32,
+    backdrop_mix: f32,
 }
 
 impl GlassTransition {
@@ -708,6 +715,11 @@ impl GlassTransition {
         let glass = if eligible { Glass::context(ctx) } else { None };
         let t = phase.clamp(0.0, 1.0);
         let mix = t * t * (3.0 - 2.0 * t);
+        // Delay the live backdrop until the surface is nearly at its target
+        // size. The fill/stroke still fade from transparent from the first
+        // frame, so there is no opaque flash; only the glass lens itself waits.
+        let backdrop_t = ((t - 0.60) / 0.40).clamp(0.0, 1.0);
+        let backdrop_mix = backdrop_t * backdrop_t * (3.0 - 2.0 * backdrop_t);
         let live = glass
             .filter(|glass| glass.tint < 0.999)
             .and_then(|glass| Glass::renderer(ctx).map(|renderer| (glass, renderer)));
@@ -715,6 +727,7 @@ impl GlassTransition {
             enabled: glass.is_some(),
             live,
             mix,
+            backdrop_mix,
         }
     }
 
@@ -752,19 +765,21 @@ impl GlassTransition {
         corners: CornerRadiusF32,
     ) -> Shape {
         if let Some((glass, renderer)) = &self.live {
-            // Blend the surface tint over fully filtered pixels. Fading the
-            // callback itself would mix raw text back into the glass.
+            // The backdrop ramps later than the fill, so a small popup/trigger
+            // blob never gets a glass lens. Once the surface is mostly formed,
+            // the lens fades in with `backdrop_mix` and fades out again before
+            // the closing popup shrinks back into its trigger.
             let backdrop = glass.live_shape(
                 renderer.as_ref(),
                 rect,
                 corners,
-                1.0,
+                self.backdrop_mix,
                 GlassProfile::Floating,
             );
             if !matches!(backdrop, Shape::Noop) {
                 let mut parts = vec![backdrop, shape];
                 if theme.dark {
-                    let rim = glass.rim(theme, rect, corners, 0.8);
+                    let rim = glass.rim(theme, rect, corners, 0.8 * self.backdrop_mix);
                     if !matches!(rim, Shape::Noop) {
                         parts.push(rim);
                     }
@@ -780,6 +795,13 @@ impl GlassTransition {
             .as_ref()
             .and_then(|(glass, _)| glass.region(rect, corners, 1.0, GlassProfile::Floating))
     }
+
+    /// Strength of the filtered backdrop at the current transition phase.
+    ///
+    /// `0.0` until the surface has mostly formed, then a smooth ramp to `1.0`.
+    pub fn backdrop_mix(&self) -> f32 {
+        self.backdrop_mix
+    }
 }
 
 pub(crate) fn show_frame<R>(
@@ -787,6 +809,7 @@ pub(crate) fn show_frame<R>(
     theme: &Theme,
     frame: Frame,
     profile: Option<GlassProfile>,
+    glass_strength: f32,
     lighting: Option<Vesper>,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::InnerResponse<R> {
@@ -802,9 +825,15 @@ pub(crate) fn show_frame<R>(
     };
     let glass = Glass::context(ui.ctx()).filter(|glass| glass.tint < 0.999);
     let result = match glass.zip(Glass::renderer(ui.ctx())) {
-        Some((glass, renderer)) => {
-            glass.show_live_frame(ui, theme, frame, profile, renderer.as_ref(), add)
-        }
+        Some((glass, renderer)) => glass.show_live_frame(
+            ui,
+            theme,
+            frame,
+            profile,
+            glass_strength,
+            renderer.as_ref(),
+            add,
+        ),
         None => frame.show(ui, add),
     };
     if let (Some(light), Some(slot)) = (lighting, light_slot) {

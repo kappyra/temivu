@@ -101,7 +101,7 @@ Create a theme such as `Theme::light()` in the host, apply it to the egui contex
 - [Accessibility and verification scope](docs/ACCESSIBILITY.md)
 - [Changes since the first public version](CHANGELOG.md)
 
-The showcase recording was captured on Linux. The showcase can also be [built for Android](examples/showcase/android/). Maintainers can publish the browser demo from `main` with the [Showcase website workflow](https://github.com/kappyra/temivu/actions/workflows/showcase-pages.yml). The API is pre-1.0. The [dependency advisory record](docs/DEPENDENCY_ADVISORIES.md) tracks three open informational advisories in the optional Linux accessibility stack.
+The showcase recording was captured on Linux. The showcase can also be [built for Android](examples/showcase/android/); the Android example includes an app-level soft-keyboard IME bridge so composition keyboards such as Russian work in Showcase text fields. Maintainers can publish the browser demo from `main` with the [Showcase website workflow](https://github.com/kappyra/temivu/actions/workflows/showcase-pages.yml). The API is pre-1.0. The [dependency advisory record](docs/DEPENDENCY_ADVISORIES.md) tracks three open informational advisories in the optional Linux accessibility stack.
 
 ## License
 

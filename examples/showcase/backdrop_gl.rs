@@ -171,7 +171,8 @@ impl Optics {
             GlassMode::Frost => (14.0, 0.0, 0.0, 0.0, 1.11, 0.0),
             GlassMode::SoftPrism => (7.4, 8.5, 19.0, 0.68, 1.05, 0.0),
             GlassMode::Prism => (3.9, 13.0, 21.0, 1.0, 1.03, 0.0),
-            GlassMode::Opal => (7.8, 9.0, 18.0, 0.82, 1.06, 1.0),
+            // Heavy frosted diffusion with almost no lensing or bevel.
+            GlassMode::Opal => (17.0, 1.4, 12.0, 0.62, 1.01, 1.0),
         };
         let mut sigma = [sigma; 2];
         if region.profile == GlassProfile::Dock {
@@ -859,25 +860,44 @@ mod tests {
 
         let opal = Optics::new(region(GlassMode::Opal));
         assert_eq!(opal.adaptive, 1.0);
+        assert!(
+            opal.sigma[0] >= 15.0 && opal.sigma[0] >= frost.sigma[0],
+            "Opal should blur at least as heavily as Frost, got {}",
+            opal.sigma[0]
+        );
         assert!(opal.sigma[0] > prism.sigma[0]);
-        assert!(opal.bevel > 0.0);
-        assert!(opal.polish > 0.0);
-        assert!(opal.saturation > 1.0);
+        assert!(
+            opal.lens <= 2.5,
+            "Opal should have almost no lensing, got {}",
+            opal.lens
+        );
+        assert!((10.0..=14.0).contains(&opal.bevel), "bevel {}", opal.bevel);
+        assert!(
+            (0.55..=0.70).contains(&opal.polish),
+            "polish {}",
+            opal.polish
+        );
+        assert!(
+            (1.0..=1.04).contains(&opal.saturation),
+            "saturation {}",
+            opal.saturation
+        );
     }
 
     #[test]
-    fn opal_shader_is_clear_adaptive_glass_without_a_fixed_palette() {
+    fn opal_shader_is_frosted_adaptive_glass_without_a_fixed_palette() {
         let shader = super::FRAGMENT;
         assert!(shader.contains("uniform vec4 u_opal;"));
-        // Light scenes lift to pearl, dark scenes deepen to navy, and colored
-        // scenes keep and enrich their own chroma instead of a fixed palette.
+        // The backdrop is desaturated, then glazed to pearl on light content,
+        // navy on dark content, while colored content keeps ambient chroma.
         for expected in [
             "pearl",
             "navy",
             "chroma",
-            "color_depth",
+            "frosted",
             "to_pearl",
             "to_navy",
+            "chroma * 0.52",
         ] {
             assert!(shader.contains(expected), "shader is missing {expected}");
         }

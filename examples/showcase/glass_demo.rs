@@ -47,19 +47,21 @@ impl Preset {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum SampleKind {
-    Control,
     #[default]
+    BottomBar,
+    Control,
     Toolbar,
     Menu,
 }
 
 impl SampleKind {
-    const ALL: [Self; 3] = [Self::Control, Self::Toolbar, Self::Menu];
+    const ALL: [Self; 4] = [Self::BottomBar, Self::Control, Self::Toolbar, Self::Menu];
 
     fn label(self) -> &'static str {
         match self {
+            Self::BottomBar => "Bottom bar",
             Self::Control => "Control",
             Self::Toolbar => "Toolbar",
             Self::Menu => "Menu",
@@ -68,6 +70,7 @@ impl SampleKind {
 
     fn geometry(self, stage: Rect) -> (Vec2, u8) {
         let (width, height, radius): (f32, f32, u8) = match self {
+            Self::BottomBar => (300.0, 64.0, 32),
             Self::Control => (44.0, 44.0, 22),
             Self::Toolbar => (244.0, 48.0, 24),
             Self::Menu => (210.0, 146.0, 25),
@@ -78,9 +81,16 @@ impl SampleKind {
         )
     }
 
-    fn paint_content(self, painter: &egui::Painter, rect: Rect, theme: &Theme) {
+    fn paint_content(
+        self,
+        painter: &egui::Painter,
+        rect: Rect,
+        theme: &Theme,
+        split_y: Option<f32>,
+    ) {
         let font = egui::FontId::proportional(14.0);
         match self {
+            Self::BottomBar => paint_bottom_bar(painter, rect, theme, split_y),
             Self::Control | Self::Toolbar => {
                 painter.text(
                     rect.center(),
@@ -120,6 +130,169 @@ impl SampleKind {
     }
 }
 
+#[derive(Clone, Copy)]
+enum NavIcon {
+    Home,
+    Gamepad,
+    Apps,
+    Services,
+    Profile,
+}
+
+/// Paint a floating bottom-navigation capsule like the reference: five
+/// icon-and-label destinations with a soft active capsule behind the first.
+fn paint_bottom_bar(painter: &egui::Painter, rect: Rect, theme: &Theme, split_y: Option<f32>) {
+    let items = [
+        ("Explore", NavIcon::Home),
+        ("Games", NavIcon::Gamepad),
+        ("Apps", NavIcon::Apps),
+        ("Services", NavIcon::Services),
+        ("Me", NavIcon::Profile),
+    ];
+    // The demo page is dark above the media split and light below it, so the
+    // icons (upper row) and labels (lower row) read against their own half of
+    // the frosted capsule. Dragging the sample across the split updates them.
+    let icon_y = rect.top() + 22.0;
+    let label_y = rect.top() + 45.0;
+    let icon_on_dark = split_y.is_some_and(|split| icon_y < split);
+    let label_on_dark = split_y.is_some_and(|split| label_y < split);
+    let active_dark = Color32::from_rgb(122, 176, 255);
+    let active_light = Color32::from_rgb(10, 99, 243);
+    let icon_active = if icon_on_dark {
+        active_dark
+    } else {
+        active_light
+    };
+    let label_active = if label_on_dark {
+        active_dark
+    } else {
+        active_light
+    };
+    let item_width = rect.width() / items.len() as f32;
+    let label_font = egui::FontId::proportional(10.5);
+    for (index, (label, icon)) in items.into_iter().enumerate() {
+        let center = egui::pos2(
+            rect.left() + item_width * (index as f32 + 0.5),
+            rect.center().y,
+        );
+        let selected = index == 0;
+        let icon_color = if selected {
+            icon_active
+        } else if icon_on_dark {
+            Color32::from_white_alpha(240)
+        } else {
+            theme.foreground
+        };
+        let label_color = if selected {
+            label_active
+        } else if label_on_dark {
+            Color32::from_white_alpha(240)
+        } else {
+            theme.foreground
+        };
+        if selected {
+            let capsule = Rect::from_center_size(
+                center,
+                egui::vec2((item_width - 8.0).min(54.0), rect.height() - 12.0),
+            );
+            painter.rect_filled(
+                capsule,
+                22.0,
+                icon_active.gamma_multiply(if icon_on_dark { 0.22 } else { 0.14 }),
+            );
+        }
+        let cutout = if selected {
+            Color32::WHITE
+        } else if icon_on_dark {
+            Color32::from_rgb(30, 32, 44)
+        } else {
+            theme.card
+        };
+        paint_nav_icon(
+            painter,
+            icon,
+            egui::pos2(center.x, rect.top() + 22.0),
+            icon_color,
+            cutout,
+        );
+        painter.text(
+            egui::pos2(center.x, rect.top() + 45.0),
+            egui::Align2::CENTER_CENTER,
+            label,
+            label_font.clone(),
+            label_color,
+        );
+    }
+}
+
+fn paint_nav_icon(
+    painter: &egui::Painter,
+    icon: NavIcon,
+    center: egui::Pos2,
+    color: Color32,
+    cutout: Color32,
+) {
+    let at = |x: f32, y: f32| center + egui::vec2(x, y);
+    match icon {
+        NavIcon::Home => {
+            painter.add(egui::Shape::convex_polygon(
+                vec![at(-8.0, 0.0), at(0.0, -8.5), at(8.0, 0.0)],
+                color,
+                egui::Stroke::NONE,
+            ));
+            painter.rect_filled(Rect::from_min_max(at(-5.5, -0.5), at(5.5, 9.0)), 2.2, color);
+            painter.rect_filled(Rect::from_min_max(at(-2.2, 2.8), at(2.2, 9.0)), 1.6, cutout);
+        }
+        NavIcon::Gamepad => {
+            painter.rect_filled(
+                Rect::from_center_size(at(0.0, 0.6), egui::vec2(20.0, 11.0)),
+                5.5,
+                color,
+            );
+            let plus = egui::Stroke::new(1.6, cutout);
+            painter.line_segment([at(-6.0, 0.6), at(-2.0, 0.6)], plus);
+            painter.line_segment([at(-4.0, -1.4), at(-4.0, 2.6)], plus);
+            for (x, y) in [(2.2, -0.8), (4.2, 0.9), (2.8, 2.1)] {
+                painter.circle_filled(at(x, y), 1.1, cutout);
+            }
+        }
+        NavIcon::Apps => {
+            painter.rect_filled(
+                Rect::from_center_size(center, Vec2::splat(16.0)),
+                4.5,
+                color,
+            );
+            painter.add(egui::Shape::line(
+                vec![
+                    at(-3.3, -4.0),
+                    at(-3.3, 0.4),
+                    at(-2.0, 2.2),
+                    at(0.0, 2.8),
+                    at(2.0, 2.2),
+                    at(3.3, 0.4),
+                    at(3.3, -4.0),
+                ],
+                egui::Stroke::new(1.8, cutout),
+            ));
+        }
+        NavIcon::Services => {
+            painter.circle_filled(at(0.5, 0.5), 5.6, color);
+            for index in 0..10 {
+                let angle = index as f32 * std::f32::consts::TAU / 10.0;
+                painter.circle_filled(at(angle.cos() * 8.9, angle.sin() * 8.9), 1.15, color);
+            }
+        }
+        NavIcon::Profile => {
+            painter.circle_filled(at(0.0, -4.2), 3.8, color);
+            painter.rect_filled(
+                Rect::from_center_size(at(0.0, 5.8), egui::vec2(15.0, 8.5)),
+                4.2,
+                color,
+            );
+        }
+    }
+}
+
 pub(super) struct GlassDemo {
     pub enabled: bool,
     pub reveal_studio: bool,
@@ -147,7 +320,7 @@ impl Default for GlassDemo {
             motion: Default::default(),
             move_backdrop: false,
             backdrop_phase: 0.0,
-            sample: SampleKind::Toolbar,
+            sample: SampleKind::default(),
             photo_backdrop: false,
             selected_button: None,
         }
@@ -156,6 +329,7 @@ impl Default for GlassDemo {
 
 impl GlassDemo {
     /// Select the adaptive Opal material for the live preview.
+    #[cfg_attr(target_os = "android", allow(dead_code))] // `--opal` is desktop-only.
     pub fn select_opal(&mut self) {
         self.preset = Preset::Opal;
     }
@@ -443,7 +617,7 @@ impl Artwork {
                 Preset::ClearFrost => 4.8,
                 Preset::SoftPrism => 4.2,
                 Preset::Prism => 1.7,
-                Preset::Opal => 3.0,
+                Preset::Opal => 9.0,
             };
             ctx.load_texture(
                 preset.label(),
@@ -487,6 +661,7 @@ impl Artwork {
         (preset, glass): (Preset, Glass),
     ) {
         let painter = ui.painter();
+        let split_y = (kind == SampleKind::BottomBar && !use_photo).then(|| bottom_bar_split(rect));
         let backdrop = if use_photo {
             let (background, image_bounds) = self.backdrop(rect, pan);
             painter.add(background);
@@ -495,7 +670,11 @@ impl Artwork {
                 bounds: image_bounds,
             })
         } else {
-            paint_contrast_backdrop(painter, rect, pan);
+            if kind == SampleKind::BottomBar {
+                paint_page_backdrop(painter, rect, pan);
+            } else {
+                paint_contrast_backdrop(painter, rect, pan);
+            }
             None
         };
         glass.paint(
@@ -520,7 +699,7 @@ impl Artwork {
                 LightSurface::Glass,
             );
         }
-        kind.paint_content(&painter.with_clip_rect(sample), sample, theme);
+        kind.paint_content(&painter.with_clip_rect(sample), sample, theme, split_y);
     }
 }
 
@@ -566,6 +745,72 @@ fn paint_contrast_backdrop(painter: &egui::Painter, rect: Rect, pan: Vec2) {
         egui::FontId::proportional(38.0),
         Color32::BLACK,
     );
+}
+
+fn bottom_bar_split(stage: Rect) -> f32 {
+    stage.center().y + 8.0
+}
+
+/// A light content page topped by a dark media band, so a bottom bar placed
+/// across the split sits over dark artwork above and light rows below.
+fn paint_page_backdrop(painter: &egui::Painter, rect: Rect, pan: Vec2) {
+    let painter = painter.with_clip_rect(rect);
+    painter.rect_filled(rect, 0.0, Color32::from_rgb(243, 244, 246));
+    let shift = egui::vec2(10.0 * pan.x, 6.0 * pan.y);
+    let split = bottom_bar_split(rect);
+    let band = Rect::from_min_max(
+        egui::pos2(rect.left() - 40.0, rect.top() - 40.0),
+        egui::pos2(rect.right() + 40.0, split),
+    );
+    painter.rect_filled(band, 0.0, Color32::from_rgb(36, 30, 42));
+    // Broad poster colors that dissolve into soft fields under the blur.
+    painter.circle_filled(
+        egui::pos2(rect.left() + rect.width() * 0.24, split - 46.0) + shift,
+        rect.height() * 0.42,
+        Color32::from_rgba_unmultiplied(238, 92, 84, 70),
+    );
+    painter.circle_filled(
+        egui::pos2(rect.left() + rect.width() * 0.72, split - 40.0) - shift * 0.6,
+        rect.height() * 0.36,
+        Color32::from_rgba_unmultiplied(126, 84, 222, 80),
+    );
+    painter.circle_filled(
+        egui::pos2(rect.left() + rect.width() * 0.52, split - 66.0) + shift * 0.4,
+        rect.height() * 0.20,
+        Color32::from_rgba_unmultiplied(255, 188, 96, 60),
+    );
+    // Light rows and cards on the page below the media band.
+    let row_left = rect.left() + 16.0;
+    let row_right = rect.right() - 16.0;
+    for (index, color) in [
+        Color32::from_rgb(74, 144, 226),
+        Color32::from_rgb(238, 146, 74),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let y = split + 14.0 + index as f32 * 32.0 + 4.0 * pan.y;
+        let row = Rect::from_min_max(egui::pos2(row_left, y), egui::pos2(row_right, y + 26.0));
+        painter.rect_filled(row, 10.0, Color32::WHITE);
+        painter.circle_filled(egui::pos2(row.left() + 16.0, row.center().y), 8.0, color);
+        let text_left = row.left() + 32.0;
+        painter.rect_filled(
+            Rect::from_min_max(
+                egui::pos2(text_left, row.center().y - 5.0),
+                egui::pos2(text_left + row.width() * 0.34, row.center().y - 1.0),
+            ),
+            2.0,
+            Color32::from_rgb(168, 174, 184),
+        );
+        painter.rect_filled(
+            Rect::from_min_max(
+                egui::pos2(text_left, row.center().y + 2.0),
+                egui::pos2(text_left + row.width() * 0.52, row.center().y + 5.0),
+            ),
+            1.5,
+            Color32::from_rgb(214, 218, 226),
+        );
+    }
 }
 
 #[cfg(test)]
@@ -625,5 +870,17 @@ mod tests {
         }
         assert!(bounced);
         assert!(harness.state().2.center().distance(center) < 0.1);
+    }
+
+    #[test]
+    fn bottom_bar_is_the_default_glass_sample() {
+        assert_eq!(SampleKind::default(), SampleKind::BottomBar);
+        assert_eq!(SampleKind::ALL[0], SampleKind::BottomBar);
+        assert_eq!(SampleKind::BottomBar.label(), "Bottom bar");
+        let stage = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(640.0, 188.0));
+        assert_eq!(
+            SampleKind::BottomBar.geometry(stage),
+            (egui::vec2(300.0, 64.0), 32)
+        );
     }
 }

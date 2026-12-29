@@ -8,12 +8,12 @@
     <application
         android:allowBackup="false"
         android:extractNativeLibs="false"
-        android:hasCode="false"
+        android:hasCode="true"
         android:icon="@drawable/temivu"
         android:label="Temivu Showcase"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
-            android:name="android.app.NativeActivity"
+            android:name=".ShowcaseActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">

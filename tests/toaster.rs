@@ -2,7 +2,30 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use temivu::{Theme, ToastEntry, Toaster, ToasterState};
+use std::sync::Arc;
+use temivu::{Glass, GlassRegion, GlassRenderer, Theme, ToastEntry, Toaster, ToasterState};
+
+struct TestRenderer;
+
+impl GlassRenderer for TestRenderer {
+    fn callback(&self, region: GlassRegion) -> egui::PaintCallback {
+        egui::PaintCallback {
+            rect: region.rect,
+            callback: Arc::new(region),
+        }
+    }
+}
+
+fn callback_strength(shape: &egui::Shape) -> Option<f32> {
+    match shape {
+        egui::Shape::Callback(callback) => callback
+            .callback
+            .downcast_ref::<GlassRegion>()
+            .map(|region| region.strength),
+        egui::Shape::Vec(shapes) => shapes.iter().find_map(callback_strength),
+        _ => None,
+    }
+}
 
 fn view(ui: &mut egui::Ui, state: &mut ToasterState) {
     let theme = Theme::light();
@@ -431,4 +454,62 @@ fn stacked_preview_actions_are_under_the_cards_and_only_for_multiple_notices() {
     harness.run();
     assert!(harness.state().0.is_empty());
     assert!(harness.query_by_label("Clear all").is_none());
+}
+
+#[test]
+fn inset_tray_glass_backdrop_fades_with_its_chrome() {
+    let mut state = ToasterState::default();
+    state.push(ToastEntry::new(egui::Id::unique("preview"), "Preview notice").timeout(None));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(390.0, 844.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            |ui, (state, open): &mut (ToasterState, bool)| {
+                let theme = Theme::light();
+                Toaster::new(state, &theme, "Dismiss").show_with_center(
+                    ui,
+                    open,
+                    Default::default(),
+                );
+            },
+            (state, false),
+        );
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.2);
+    Glass::set_context(&harness.ctx, Some(Glass::soft_prism()));
+    Glass::set_renderer(&harness.ctx, Some(Arc::new(TestRenderer)));
+    harness.run_steps(10);
+    let settled = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|entry| callback_strength(&entry.shape))
+        .fold(0.0_f32, f32::max);
+    assert!(
+        settled > 0.99,
+        "the settled inset tray should carry the full glass backdrop, got {settled}"
+    );
+
+    // Clearing all notices fades the tray chrome out. The backdrop must fade
+    // with it instead of staying at full strength until the tray disappears.
+    harness.state_mut().0.clear();
+    let mut fade_strengths = Vec::new();
+    for _ in 0..30 {
+        harness.step();
+        fade_strengths.push(
+            harness
+                .output()
+                .shapes
+                .iter()
+                .filter_map(|entry| callback_strength(&entry.shape))
+                .fold(0.0_f32, f32::max),
+        );
+    }
+    assert!(
+        fade_strengths
+            .iter()
+            .any(|strength| *strength > 0.05 && *strength < 0.95),
+        "the tray backdrop should fade with its chrome: {fade_strengths:?}"
+    );
 }

@@ -495,6 +495,7 @@ impl<'a> FloatingNavigation<'a> {
                     theme,
                     frame,
                     glass.map(|_| crate::GlassProfile::Dock),
+                    1.0,
                     lighting,
                     |ui| {
                         let rim = glass

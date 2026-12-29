@@ -1,5 +1,8 @@
 //! An experimental showcase of the migrated components; the library is far
 //! from complete. Run with `cargo run --example showcase --features demo`.
+#[cfg(target_os = "android")]
+#[path = "showcase/android_ime.rs"]
+mod android_ime;
 #[path = "showcase/backdrop_gl.rs"]
 mod backdrop_gl;
 #[path = "showcase/glass_demo.rs"]
@@ -1955,6 +1958,7 @@ fn data_datetime(state: &mut DemoState, ui: &mut egui::Ui, theme: &Theme) {
 #[cfg(target_os = "android")]
 impl Showcase {
     pub(crate) fn for_android(app: android_activity::AndroidApp) -> Self {
+        android_ime::install(&app);
         let mut showcase = Self {
             android_app: Some(app),
             ..Self::default()
@@ -1968,8 +1972,11 @@ impl Showcase {
 impl eframe::App for Showcase {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
         #[cfg(target_os = "android")]
-        if let Some(app) = &self.android_app {
-            input.safe_area_insets = super::safe_area(app, _ctx, input);
+        {
+            android_ime::drain(_ctx, &mut input.events);
+            if let Some(app) = &self.android_app {
+                input.safe_area_insets = super::safe_area(app, _ctx, input);
+            }
         }
         // Winit does not identify the source of pixel deltas on some desktops.
         // Leave line/page deltas and explicitly classified mouse wheels alone.

@@ -303,29 +303,44 @@ fn glass_transition_starts_transparent_with_live_glass_then_tints() {
         |time, open| render_droplet_dialog(&ctx, &theme, frame, "clear-entrance", time, open);
 
     assert_eq!(render(0.0, false), (None, None));
-    // The very first opening frame already samples the live backdrop while
-    // the fill is still transparent: no opaque white/card flash.
+    // The opening frame is fully transparent: no opaque card flash and no
+    // full-strength glass bubble before the surface has grown in.
     let (first_fill, first_backdrop) = render(0.01, true);
-    assert_eq!(
-        first_backdrop,
-        Some(1.0),
-        "glass is active on the first frame"
+    assert!(
+        first_backdrop.is_none_or(|strength| strength < 0.05),
+        "the glass backdrop starts near zero, got {first_backdrop:?}"
     );
     assert!(
         first_fill.is_none_or(|alpha| alpha <= 8),
         "the first fill should be transparent, got {first_fill:?}"
     );
     let (early_fill, early_backdrop) = render(0.10, true);
-    assert_eq!(early_backdrop, Some(1.0));
+    assert!(
+        early_backdrop.is_none_or(|strength| strength < 0.05),
+        "the glass lens should wait until the surface has grown, got {early_backdrop:?}"
+    );
     let early = early_fill.expect("the fill is already ramping");
     assert!(
         (0..60).contains(&early),
         "early fill should stay mostly transparent, got {early}"
     );
+    let (mid_fill, mid_backdrop) = render(0.20, true);
+    let mid_strength = mid_backdrop.expect("the backdrop joins once the surface has grown");
+    assert!(
+        (0.05..0.95).contains(&mid_strength),
+        "the backdrop should ramp in rather than jump to full strength, got {mid_strength}"
+    );
+    assert!(
+        mid_fill.expect("mid fill") > early,
+        "the fill should keep building while the backdrop joins"
+    );
 
     // By the end the fill has ramped to the Prism material tint.
     let (settled, settled_backdrop) = render(1.0, true);
-    assert_eq!(settled_backdrop, Some(1.0));
+    assert!(
+        (settled_backdrop.expect("settled backdrop") - 1.0).abs() < 0.001,
+        "settled backdrop should be at full strength"
+    );
     let settled = settled.expect("settled glass fill");
     assert!(
         (80..=120).contains(&settled),
@@ -333,19 +348,28 @@ fn glass_transition_starts_transparent_with_live_glass_then_tints() {
     );
     assert!(settled > early);
 
-    // Closing keeps the glass active and clears the fill back towards
-    // transparent instead of dropping to an opaque surface.
+    // Closing fades the backdrop before the shell shrinks into a bubble, so a
+    // small popup cannot leave a full-strength glass circle behind.
     render(1.01, false);
-    let (closing_fill, closing_backdrop) = render(1.10, false);
-    assert_eq!(
-        closing_backdrop,
-        Some(1.0),
-        "glass stays active while closing"
+    let (closing_fill, closing_backdrop) = render(1.05, false);
+    let closing_strength = closing_backdrop.expect("glass is still fading while closing");
+    assert!(
+        closing_strength > 0.0 && closing_strength < 1.0,
+        "closing backdrop should fade with the fill, got {closing_strength}"
     );
     let closing = closing_fill.expect("closing fill");
     assert!(
         closing > 0 && closing < settled,
         "closing fill should be fading, got {closing}"
+    );
+    let (late_fill, late_backdrop) = render(1.10, false);
+    assert!(
+        late_backdrop.is_none(),
+        "the glass lens lets go before the surface shrinks to a bubble, got {late_backdrop:?}"
+    );
+    assert!(
+        late_fill.is_none_or(|alpha| alpha < closing),
+        "late closing fill should keep fading, got {late_fill:?}"
     );
     assert_eq!(render(1.50, false), (None, None));
 
@@ -498,7 +522,7 @@ fn glass_buttons_light_with_vesper_and_keep_press_strokes_off() {
 }
 
 #[test]
-fn opal_is_an_adaptive_live_material() {
+fn opal_is_a_frosted_adaptive_live_material() {
     assert_eq!(Glass::opal(), Glass::new(0.2).mode(GlassMode::Opal));
     let ctx = Context::default();
     Glass::set_renderer(&ctx, Some(Arc::new(TestRenderer)));
@@ -511,12 +535,13 @@ fn opal_is_an_adaptive_live_material() {
     assert_eq!(region.mode, GlassMode::Opal);
     assert_eq!(region.tint, 0.2);
     assert_eq!(region.tuning, GlassTuning::default());
-    // Clear adaptive glass: the shader owns the tint, so the base fill is
-    // almost invisible instead of washing colored backdrops out.
+    // The live Opal fill is only a faint theme glaze at default tint; the
+    // shader carries the milky adaptive color, so dark content stays dark
+    // even in a light theme.
+    let alpha = opal.fill.a();
     assert!(
-        opal.fill.a() <= 16,
-        "Opal live fill should be nearly transparent, got alpha {}",
-        opal.fill.a()
+        (31..=46).contains(&alpha),
+        "default Opal live glaze should be ~0.12-0.18 opaque, got alpha {alpha}"
     );
 
     let explicit = paint_glass(
@@ -536,26 +561,67 @@ fn opal_is_an_adaptive_live_material() {
         opal.fill.a()
     );
 
-    let clear = paint_glass(
+    let zero_tint = paint_glass(
         &ctx,
         &theme,
         Glass::new(0.0).mode(GlassMode::Opal),
         rect,
         frame,
     );
-    assert!(clear.region.is_some(), "Opal stays live at zero tint");
-    assert_eq!(
-        clear.fill.a(),
-        0,
-        "zero-tint Opal should add no frame fill at all"
+    assert!(zero_tint.region.is_some(), "Opal stays live at zero tint");
+    assert!(
+        (10..=20).contains(&zero_tint.fill.a()),
+        "zero-tint Opal should keep only a faint glaze, got alpha {}",
+        zero_tint.fill.a()
     );
+    assert!(zero_tint.fill.a() < opal.fill.a());
 
     let prism = paint_glass(&ctx, &theme, Glass::prism(), rect, frame);
     assert!(
         opal.fill.a() < prism.fill.a(),
-        "Opal should tint less through the frame than Prism: {} vs {}",
+        "Opal's implicit glaze should stay lighter than Prism's frame fill: {} vs {}",
         opal.fill.a(),
         prism.fill.a()
+    );
+
+    // Raising the tint slider builds the glaze toward a denser surface. At
+    // this strength the pearl and navy fill colors are measurable.
+    let light_strong = paint_glass(
+        &ctx,
+        &theme,
+        Glass::new(0.8).mode(GlassMode::Opal),
+        rect,
+        frame,
+    );
+    let [light_r, light_g, light_b, light_a] = light_strong.fill.to_srgba_unmultiplied();
+    assert!(
+        (160..=200).contains(&light_a),
+        "high-tint Opal glaze should build toward 0.7-0.8, got alpha {light_a}"
+    );
+    assert!(
+        light_r >= 225 && light_g >= light_r && light_b >= light_g && light_b - light_r <= 20,
+        "high-tint Opal fill should be cool pearl, got {:?}",
+        light_strong.fill
+    );
+
+    let dark = paint_glass(
+        &ctx,
+        &Theme::dark(),
+        Glass::new(0.8).mode(GlassMode::Opal),
+        rect,
+        Frame::new()
+            .fill(Color32::from_rgb(23, 23, 23))
+            .corner_radius(22),
+    );
+    let [dark_r, dark_g, dark_b, dark_a] = dark.fill.to_srgba_unmultiplied();
+    assert!(
+        (160..=200).contains(&dark_a),
+        "high-tint dark Opal glaze should build toward 0.7-0.8, got alpha {dark_a}"
+    );
+    assert!(
+        dark_r < 44 && dark_b > dark_g && dark_g > dark_r && dark_b >= dark_r + 24,
+        "high-tint Opal fill on a dark theme should be navy, got {:?}",
+        dark.fill
     );
 }
 

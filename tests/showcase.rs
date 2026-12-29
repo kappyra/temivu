@@ -915,6 +915,17 @@ fn showcase_glass_is_optional_and_yields_to_high_contrast() {
     harness.get_by_label("Soft Prism tint");
     harness.get_by_label("Prism tint");
     harness.get_by_label("Opal tint");
+    // The studio opens on the Bottom bar sample so Opal is shown as a
+    // frosted bottom-navigation capsule.
+    assert_eq!(
+        harness
+            .get_by_label("Bottom bar glass sample")
+            .accesskit_node()
+            .is_selected(),
+        Some(true)
+    );
+    harness.get_by_label("Control glass sample");
+    harness.get_by_label("Toolbar glass sample");
     harness.get_by_label("Menu glass sample").click();
     harness.run_steps(3);
     assert_eq!(
