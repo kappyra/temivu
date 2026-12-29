@@ -161,14 +161,17 @@ struct Optics {
     bevel: f32,
     polish: f32,
     saturation: f32,
+    /// One for the adaptive Opal material, zero for the fixed materials.
+    adaptive: f32,
 }
 
 impl Optics {
     fn new(region: GlassRegion) -> Self {
-        let (sigma, lens, bevel, polish, saturation) = match region.mode {
-            GlassMode::Frost => (14.0, 0.0, 0.0, 0.0, 1.11),
-            GlassMode::SoftPrism => (7.4, 8.5, 19.0, 0.68, 1.05),
-            GlassMode::Prism => (3.9, 13.0, 21.0, 1.0, 1.03),
+        let (sigma, lens, bevel, polish, saturation, adaptive) = match region.mode {
+            GlassMode::Frost => (14.0, 0.0, 0.0, 0.0, 1.11, 0.0),
+            GlassMode::SoftPrism => (7.4, 8.5, 19.0, 0.68, 1.05, 0.0),
+            GlassMode::Prism => (3.9, 13.0, 21.0, 1.0, 1.03, 0.0),
+            GlassMode::Opal => (7.8, 9.0, 18.0, 0.82, 1.06, 1.0),
         };
         let mut sigma = [sigma; 2];
         if region.profile == GlassProfile::Dock {
@@ -181,6 +184,7 @@ impl Optics {
             bevel,
             polish: polish * region.tuning.rim,
             saturation,
+            adaptive,
         }
     }
 }
@@ -286,7 +290,7 @@ struct Gpu {
     texture_limit: i32,
     scaled_blit: bool,
     filter: Filter,
-    uniforms: [Option<glow::UniformLocation>; 9],
+    uniforms: [Option<glow::UniformLocation>; 10],
 }
 
 impl Gpu {
@@ -325,6 +329,7 @@ impl Gpu {
                 "u_detail_texels",
                 "u_effect",
                 "u_layer",
+                "u_opal",
             ]
             .map(|name| gl.get_uniform_location(program, name));
             Ok(Self {
@@ -382,6 +387,7 @@ impl Gpu {
                 detail_texels,
                 effect,
                 layer,
+                opal,
             ] = &self.uniforms;
             let center = region.rect.center();
             gl.use_program(Some(self.program));
@@ -418,6 +424,13 @@ impl Gpu {
                 optics.saturation,
             );
             gl.uniform_2_f32(layer.as_ref(), region.strength, scale.recip());
+            gl.uniform_4_f32(
+                opal.as_ref(),
+                optics.adaptive,
+                region.tint.clamp(0.0, 1.0),
+                0.0,
+                0.0,
+            );
             gl.bind_vertex_array(Some(self.vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
             // The painter restores its program, VAO and viewport after the callback.
@@ -739,6 +752,7 @@ mod tests {
             bevel: 20.0,
             polish: 0.7,
             saturation: 1.0,
+            adaptive: 0.0,
         };
         let screen = [375, 311];
         let scale = 1.5;
@@ -804,6 +818,68 @@ mod tests {
                 total += 2.0 * weight;
             }
             assert!((total - 1.0).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn opal_optics_are_adaptive_and_old_materials_keep_their_optics() {
+        use super::Optics;
+        use temivu::{GlassMode, GlassProfile, GlassRegion, GlassTuning};
+
+        let region = |mode| GlassRegion {
+            rect: egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(120.0, 64.0)),
+            corners: egui::epaint::CornerRadiusF32::same(16.0),
+            mode,
+            profile: GlassProfile::Floating,
+            tint: 0.2,
+            strength: 1.0,
+            tuning: GlassTuning::default(),
+        };
+
+        let frost = Optics::new(region(GlassMode::Frost));
+        assert_eq!(frost.adaptive, 0.0);
+        assert_eq!(frost.sigma, [14.0; 2]);
+        assert_eq!(frost.lens, 0.0);
+        assert_eq!(frost.bevel, 0.0);
+        assert_eq!(frost.polish, 0.0);
+        assert_eq!(frost.saturation, 1.11);
+
+        let soft = Optics::new(region(GlassMode::SoftPrism));
+        assert_eq!(soft.adaptive, 0.0);
+        assert_eq!(soft.sigma, [7.4; 2]);
+        assert_eq!(soft.bevel, 19.0);
+        assert_eq!(soft.saturation, 1.05);
+
+        let prism = Optics::new(region(GlassMode::Prism));
+        assert_eq!(prism.adaptive, 0.0);
+        assert_eq!(prism.sigma, [3.9; 2]);
+        assert_eq!(prism.bevel, 21.0);
+        assert_eq!(prism.polish, 1.0);
+        assert_eq!(prism.saturation, 1.03);
+
+        let opal = Optics::new(region(GlassMode::Opal));
+        assert_eq!(opal.adaptive, 1.0);
+        assert!(opal.sigma[0] > prism.sigma[0]);
+        assert!(opal.bevel > 0.0);
+        assert!(opal.polish > 0.0);
+        assert!(opal.saturation > 1.0);
+    }
+
+    #[test]
+    fn opal_shader_adapts_tint_to_backdrop_lightness_and_color() {
+        let shader = super::FRAGMENT;
+        assert!(shader.contains("uniform vec4 u_opal;"));
+        // Light scenes use the lavender/champagne range, dark scenes use
+        // indigo, and colored scenes blend toward their complement.
+        for expected in [
+            "lavender",
+            "champagne",
+            "indigo",
+            "chroma",
+            "complement",
+            "smoothstep(0.06, 0.66, luma)",
+        ] {
+            assert!(shader.contains(expected), "shader is missing {expected}");
         }
     }
 }

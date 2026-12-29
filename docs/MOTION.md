@@ -82,6 +82,33 @@ preferences. Disabled motion, reduced motion, and zero egui animation time
 snap tracks and provide a static progress pose. Immediate gesture input
 stays available.
 
+## Surface reveals: Pearl and Tide
+
+`LiquidStyle` selects how a floating surface arrives and leaves; the defaults
+remain `Bloom` and `Droplet`, so existing `.liquid(...)` choices are unchanged.
+
+- **Pearl** (`LiquidStyle::pearl()`, `SurfaceTransition::Pearl`) is the
+  centered dialogue reveal. The surface, its corner radii and its content scale
+  uniformly from the target center (0.22 -> 1 with a slight spring overshoot)
+  while the surface and label fade in together. The nominal response is 0.30 s,
+  so it settles in about a third of a second. A centered `Dialog` (no
+  `source`/`source_response`) now defaults to Pearl. Source-anchored dialogs
+  keep Droplet, left/bottom directional dialogs keep Droplet, and an explicit
+  `.liquid(...)` always wins. An explicit
+  `LiquidStyle::set_context_default(...)` still overrides the widget default.
+  Close replays the last snapshot with the same spring, so the exit is
+  paint-only and does not run content again.
+- **Tide** (`LiquidStyle::tide()`) is the bottom-sheet preset: `Bloom` plus the
+  bottom travel slide and the subtle 0.95 -> 1 scale owned by bottom-travelling
+  overlays, with a 0.34 s response and 0.82 damping. Use it for a surface that
+  enters from the bottom edge; the Sheet's bottom travel composes with it.
+
+Pearl deliberately ignores a source anchor: scaling from the center reads as a
+dialogue, while Bloom and Droplet remain the connected geometries. Content
+stays attached to the Pearl surface for the whole reveal (unlike Bloom, whose
+labels keep their normal proportions). Reduced motion and `Motion::Disabled`
+snap to the settled pose as with every other surface transition.
+
 ## Physics, timing, and storage
 
 For offset \(y=x-x_0\), natural frequency is \(\omega=\sqrt{k/m}\) and damping
@@ -112,7 +139,7 @@ lists. Layout sizes and hit testing remain controlled by the widget.
 | --- | --- |
 | Button, Radio, Checkbox, Switch, Item, Tile | Retain shared press, color, and selection motion. A few scalar tracks plus the normal widget paint. Preserve keyboard activation and stable hit areas. |
 | Tabs, floating navigation, navigation menus, sidebar, pagination, calendar, line calendar, select tile group | Keep shared selection springs and paint-only position changes where already implemented. Keyboard navigation updates selection immediately. |
-| Autocomplete, Select, MultiSelect, DateField, DateTimePicker, TimeField, Popover, PopoverMenu, Dialog, Sheet, FloatingMotion, PageTransition | Retain existing anchored geometry and spring timing through the new solver. Droplet uses adaptive rounded distance-field contour painting during joins and ordinary rounded paint after settling. Logical dismissal stays immediate. |
+| Autocomplete, Select, MultiSelect, DateField, DateTimePicker, TimeField, Popover, PopoverMenu, Dialog, Sheet, FloatingMotion, PageTransition | Retain existing anchored geometry and spring timing through the new solver. Droplet uses adaptive rounded distance-field contour painting during joins and ordinary rounded paint after settling. A centered Dialog reveals with Pearl; a source-anchored one keeps Droplet, and explicit `.liquid(...)` overrides. Logical dismissal stays immediate. |
 | Accordion, Toaster, Toast | Open accordion content with an opacity reveal and use a fast tween for queue actions. Toasts use timed lifetimes, a Droplet entrance and a short defocus fade on dismissal. Collapsed accordion content is not evaluated. |
 | TextField, OTP, Search | Preserve focus, selection, and direct editing. TextField and Search already use shared motion. OTP remains immediate for input clarity. |
 | Slider, RangeSlider, Resizable, Picker, TimePicker, ScrollArea | Preserve direct drag values. Keep native scroll inertia and wheel snapping. A second physics system would fight egui's input ownership. The Motion Lab demonstrates optional decay and edge resistance for custom drags. |

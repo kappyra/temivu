@@ -15,6 +15,9 @@ pub enum SurfaceTransition {
     /// Elastic separation and merging through a retracting droplet neck.
     #[default]
     Droplet,
+    /// Centered spring reveal: the surface, its corners and its content scale
+    /// uniformly from the middle with a fade and a slight overshoot.
+    Pearl,
 }
 
 impl SurfaceTransition {
@@ -70,6 +73,33 @@ impl LiquidStyle {
             ..Self::bloom()
         }
     }
+    /// The centered dialogue reveal: a uniform spring scale from the middle
+    /// (~0.22 -> 1) with a fade, proportional corner radii and content that
+    /// scales with the surface. The nominal response is 0.30 s, so the reveal
+    /// settles in roughly a third of a second with a slight overshoot.
+    pub const fn pearl() -> Self {
+        Self {
+            enabled: true,
+            transition: SurfaceTransition::Pearl,
+            gap: 12.0,
+            blend_radius: 44.0,
+            duration: 0.30,
+            damping: 0.72,
+        }
+    }
+    /// The bottom-sheet preset: `Bloom` with the bottom-travel slide and the
+    /// subtle 0.95 -> 1 scale supplied by a bottom-travelling surface. Use it
+    /// for overlays that enter from the bottom edge.
+    pub const fn tide() -> Self {
+        Self {
+            enabled: true,
+            transition: SurfaceTransition::Bloom,
+            gap: 12.0,
+            blend_radius: 44.0,
+            duration: 0.34,
+            damping: 0.82,
+        }
+    }
     /// Advance a custom surface using the same reversible spring as Temivu popups.
     /// Call each frame with a stable, dedicated ID, including during dismissal.
     pub fn progress(self, ctx: &egui::Context, id: Id, open: bool, theme: &Theme) -> f32 {
@@ -78,12 +108,24 @@ impl LiquidStyle {
 
     /// Set the default for this egui context; widget overrides take precedence.
     pub fn set_context_default(self, ctx: &egui::Context) {
-        ctx.data_mut(|data| data.insert_temp(Id::unique("temivu-surface-motion-default"), self));
+        ctx.data_mut(|data| {
+            data.insert_temp(Id::unique("temivu-surface-motion-default"), self);
+            data.insert_temp(Id::unique("temivu-surface-motion-default-set"), true);
+        });
     }
     /// Read the context default, falling back to Droplet.
     pub fn context_default(ctx: &egui::Context) -> Self {
         ctx.data(|data| data.get_temp(Id::unique("temivu-surface-motion-default")))
             .unwrap_or_default()
+    }
+    /// The context default only when a caller explicitly chose one. Widgets
+    /// with their own default (a centered [`Dialog`](crate::Dialog) reveals with
+    /// [`Self::pearl`]) use this so an application-wide override still wins.
+    pub(crate) fn explicit_context_default(ctx: &egui::Context) -> Option<Self> {
+        let set = ctx
+            .data(|data| data.get_temp::<bool>(Id::unique("temivu-surface-motion-default-set")))
+            .unwrap_or(false);
+        set.then(|| Self::context_default(ctx))
     }
 }
 
@@ -129,10 +171,10 @@ fn surface_progress_from(
     )
     .clamp(
         0.0,
-        if motion.transition == SurfaceTransition::Droplet {
-            1.025
-        } else {
-            1.0
+        match motion.transition {
+            SurfaceTransition::Droplet => 1.025,
+            SurfaceTransition::Pearl => 1.06,
+            SurfaceTransition::Bloom => 1.0,
         },
     )
 }
@@ -408,6 +450,7 @@ fn motion_rect(source: Rect, target: Rect, amount: f32, transition: SurfaceTrans
     match transition {
         SurfaceTransition::Bloom => surface_rect(source, target, amount),
         SurfaceTransition::Droplet => droplet_rect(source, target, amount),
+        SurfaceTransition::Pearl => pearl_rect(target, amount),
     }
 }
 
@@ -424,10 +467,52 @@ fn opacity(amount: f32) -> f32 {
     value * value * (3.0 - 2.0 * value)
 }
 
+/// The starting scale of the centered Pearl reveal.
+const PEARL_START_SCALE: f32 = 0.22;
+
+fn pearl_progress(amount: f32) -> f32 {
+    if amount.is_finite() {
+        amount.clamp(0.0, 1.06)
+    } else {
+        1.0
+    }
+}
+
+fn pearl_scale(amount: f32) -> f32 {
+    egui::lerp(PEARL_START_SCALE..=1.0, pearl_progress(amount))
+}
+
+fn pearl_rect(target: Rect, amount: f32) -> Rect {
+    Rect::from_center_size(target.center(), target.size() * pearl_scale(amount))
+}
+
+fn pearl_corners(
+    target: Rect,
+    amount: f32,
+    corners: egui::CornerRadius,
+) -> egui::epaint::CornerRadiusF32 {
+    let scale = pearl_scale(amount);
+    let limit = target.size().min_elem() * 0.5 * scale;
+    let radius = |end: u8| (f32::from(end) * scale).clamp(0.0, limit.max(0.0));
+    egui::epaint::CornerRadiusF32 {
+        nw: radius(corners.nw),
+        ne: radius(corners.ne),
+        sw: radius(corners.sw),
+        se: radius(corners.se),
+    }
+}
+
+fn pearl_opacity(amount: f32) -> f32 {
+    // The label and surface become fully opaque before the scale settles, so
+    // the early frames are visibly translucent rather than popping in.
+    smoothstep(pearl_progress(amount) / 0.70)
+}
+
 fn content_opacity(amount: f32, transition: SurfaceTransition) -> f32 {
     match transition {
         SurfaceTransition::Bloom => opacity(amount),
         SurfaceTransition::Droplet => smoothstep((amount - 0.48) / 0.42),
+        SurfaceTransition::Pearl => pearl_opacity(amount),
     }
 }
 
@@ -439,6 +524,11 @@ fn content_transform(
     amount: f32,
     transition: SurfaceTransition,
 ) -> egui::emath::TSTransform {
+    if transition == SurfaceTransition::Pearl {
+        // Pearl attaches the content to the surface: the same uniform scale
+        // around the target center, so text and controls grow with the card.
+        return crate::motion::scale_around(target.center(), pearl_scale(amount));
+    }
     let pivot = egui::pos2(
         source.center().x.clamp(target.left(), target.right()),
         if target.center().y >= source.center().y {
@@ -905,6 +995,11 @@ pub(crate) fn anchored_glass_geometry(
     } else if matched {
         let body = matched_rect(origin.matched_bounds(), target, amount);
         (body, matched_radii(body, amount, frame.corner_radius))
+    } else if transition == SurfaceTransition::Pearl {
+        (
+            pearl_rect(target, amount),
+            pearl_corners(target, amount, frame.corner_radius),
+        )
     } else if transition == SurfaceTransition::Droplet {
         let body = droplet_body(origin, target, amount);
         let radii = droplet_radii(
@@ -945,6 +1040,19 @@ fn surface_shape(
         bubble.corner_radius = bloom_corners(source, amount, frame.corner_radius);
         bubble.shadow.color = bubble.shadow.color.gamma_multiply(smoothstep(amount));
         return bubble.paint(pose.shrink(frame.stroke.width) - frame.inner_margin);
+    }
+    if motion.transition == SurfaceTransition::Pearl {
+        // Paint the settled surface once and scale everything (body, stroke,
+        // corner radii and shadow) around the center. The fade lives here so
+        // overlays and popups share the same reveal.
+        let amount = pearl_progress(amount);
+        let mut bubble = frame.paint(target.shrink(frame.stroke.width) - frame.inner_margin);
+        bubble.transform(crate::motion::scale_around(
+            target.center(),
+            pearl_scale(amount),
+        ));
+        fade_shape(&mut bubble, pearl_opacity(amount));
+        return bubble;
     }
     let phase = amount.clamp(0.0, 1.0);
     let body = droplet_body(origin, target, amount);
@@ -1421,7 +1529,10 @@ impl OverlayPass {
                     );
                 }
                 let style = self.motion;
-                let amount = if style.transition == SurfaceTransition::Droplet {
+                let amount = if matches!(
+                    style.transition,
+                    SurfaceTransition::Droplet | SurfaceTransition::Pearl
+                ) {
                     self.amount
                 } else {
                     self.phase()
@@ -1435,7 +1546,11 @@ impl OverlayPass {
                     style,
                     self.source_material,
                 );
-                if matches!(self.travel, OverlayTravel::Center) {
+                // Pearl fades and scales its own shape; the other centered
+                // surfaces fade the whole shape (including a glass backdrop).
+                if matches!(self.travel, OverlayTravel::Center)
+                    && style.transition != SurfaceTransition::Pearl
+                {
                     let opacity = if glass.enabled() {
                         glass.seed_opacity(self.phase())
                     } else {
@@ -1486,11 +1601,12 @@ impl OverlayPass {
         let style = self.motion.transition;
         let (bounds, corners) = match self.travel {
             OverlayTravel::Source | OverlayTravel::Center => {
-                let amount = if style == SurfaceTransition::Droplet {
-                    self.amount
-                } else {
-                    self.phase()
-                };
+                let amount =
+                    if matches!(style, SurfaceTransition::Droplet | SurfaceTransition::Pearl) {
+                        self.amount
+                    } else {
+                        self.phase()
+                    };
                 anchored_glass_geometry(
                     self.source,
                     rect,
@@ -1619,10 +1735,17 @@ impl OverlayPass {
                         self.matched_source(rect),
                     )
                 } else {
+                    // Pearl keeps its slight spring overshoot in the content
+                    // pose; Bloom stays on the clamped phase.
+                    let amount = if style == SurfaceTransition::Pearl {
+                        self.amount
+                    } else {
+                        phase
+                    };
                     (
-                        content_transform(self.source.rect, rect, phase, style),
-                        motion_rect(self.source.rect, rect, phase, style),
-                        content_opacity(phase, style),
+                        content_transform(self.source.rect, rect, amount, style),
+                        motion_rect(self.source.rect, rect, amount, style),
+                        content_opacity(amount, style),
                     )
                 }
             } else if self.motion.transition == SurfaceTransition::Droplet {
@@ -1996,4 +2119,46 @@ pub fn paint_surface(
     motion: LiquidStyle,
 ) {
     DropletAnchor::new(source, None).paint(painter, target, amount, frame, motion);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tide_uses_the_bottom_travel_with_a_subtle_scale() {
+        let id = Id::unique("tide-motion");
+        let pass = |amount: f32| OverlayPass {
+            id,
+            layer: LayerId::new(Order::Foreground, id),
+            amount,
+            source: DropletAnchor {
+                rect: Rect::from_center_size(Pos2::new(160.0, 120.0), Vec2::new(44.0, 44.0)),
+                contact: None,
+            },
+            source_material: None,
+            travel: OverlayTravel::Bottom,
+            motion: LiquidStyle::tide(),
+            drag: 0.0,
+        };
+        let rect = Rect::from_min_size(Pos2::new(20.0, 120.0), Vec2::new(280.0, 200.0));
+        let clip = Rect::from_min_size(Pos2::ZERO, Vec2::new(320.0, 320.0));
+        let closed = pass(0.0).slide(rect, clip);
+        let mid = pass(0.5).slide(rect, clip);
+        let settled = pass(1.0).slide(rect, clip);
+        assert!((closed.scaling - 0.95).abs() < 0.001);
+        assert!(mid.scaling > closed.scaling && mid.scaling < 1.0);
+        assert!((settled.scaling - 1.0).abs() < 0.001);
+        let start = closed * rect.center();
+        let middle = mid * rect.center();
+        let end = settled * rect.center();
+        assert!(start.y > clip.bottom(), "Tide starts below the viewport");
+        assert!(start.y > middle.y && middle.y > end.y);
+        assert!((start.x - end.x).abs() < 0.001);
+        assert_eq!(end, rect.center());
+        assert!(
+            !pass(0.5).matched_source(rect),
+            "Tide is a bottom travel, not a source-connected Droplet"
+        );
+    }
 }

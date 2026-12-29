@@ -24,6 +24,11 @@ pub enum GlassMode {
     /// Optical glass with a clearer core and a refracting bevel.
     #[default]
     Prism,
+    /// Adaptive opalescent glass. Live renderers tint the lens from the
+    /// blurred backdrop: pale lavender or champagne over light scenes, deep
+    /// indigo over dark scenes, and a soft complementary hue over colored
+    /// ones.
+    Opal,
 }
 
 /// The type of surface whose background is being sampled.
@@ -144,6 +149,13 @@ impl Glass {
         Self::new(0.28).mode(GlassMode::SoftPrism)
     }
 
+    /// Adaptive opalescent glass that harmonizes its tint with the live
+    /// backdrop. Without a live renderer it falls back to a static lavender
+    /// surface on a light theme and deep indigo on a dark theme.
+    pub fn opal() -> Self {
+        Self::new(0.2).mode(GlassMode::Opal)
+    }
+
     /// Set the tint between zero and one while retaining the current material.
     pub fn with_tint(mut self, tint: f32) -> Self {
         if tint.is_finite() {
@@ -243,7 +255,7 @@ impl Glass {
             .flatten();
         let frame = self.tinted_frame(theme, frame, live.is_some());
         if let Some(renderer) = live {
-            return self.show_live_frame(ui, frame, profile, renderer.as_ref(), add);
+            return self.show_live_frame(ui, theme, frame, profile, renderer.as_ref(), add);
         }
         frame.show(ui, add)
     }
@@ -251,15 +263,29 @@ impl Glass {
     fn show_live_frame<R>(
         self,
         ui: &mut egui::Ui,
+        theme: &Theme,
         frame: Frame,
         profile: GlassProfile,
         renderer: &dyn GlassRenderer,
         add: impl FnOnce(&mut egui::Ui) -> R,
     ) -> egui::InnerResponse<R> {
         let slot = ui.painter().add(Shape::Noop);
+        // Keep the backdrop callback a direct shape so renderers and callers
+        // can still find it; dark themes add the optical rim in its own slot
+        // just above it.
+        let rim_slot = theme.dark.then(|| ui.painter().add(Shape::Noop));
         let response = frame.show(ui, add);
         let rect = response.response.rect - frame.outer_margin;
         if ui.is_rect_visible(rect) {
+            // On dark surfaces the live lens gets the same fine sheen and
+            // all-around hairline as the fallback, so its boundary reads on
+            // black. Light surfaces keep their original optical rim only.
+            if let Some(rim_slot) = rim_slot {
+                ui.painter().set(
+                    rim_slot,
+                    self.rim(theme, rect, frame.corner_radius.into(), 0.8),
+                );
+            }
             ui.painter().set(
                 slot,
                 self.live_shape(
@@ -343,6 +369,7 @@ impl Glass {
                 GlassMode::Frost => 0.0,
                 GlassMode::SoftPrism => 0.38,
                 GlassMode::Prism => 0.65,
+                GlassMode::Opal => 0.48,
             };
             let bend = band * (1.0 - 0.35 * self.tint) * lens * self.tuning.refraction;
             let feather = (band * 0.25).min(1.0);
@@ -379,7 +406,7 @@ impl Glass {
             StrokeKind::Inside,
         )
         .into());
-        if live.is_none() {
+        if live.is_none() || theme.dark {
             add(self.rim(theme, rect, corners, 0.8));
         }
     }
@@ -429,20 +456,47 @@ impl Glass {
             (GlassMode::Frost, true) => 0.16,
             (GlassMode::SoftPrism, true) => 0.28,
             (GlassMode::Prism, true) => 0.20,
+            // The adaptive shader supplies Opal's color; keep the base fill
+            // light so the backdrop-driven tint stays visible.
+            (GlassMode::Opal, true) => 0.04,
             (GlassMode::Frost | GlassMode::SoftPrism, false) => 0.91,
             (GlassMode::Prism, false) => 0.85,
+            (GlassMode::Opal, false) => 0.86,
         };
         let opacity = egui::lerp(minimum..=1.0, self.tint);
+        let [r, g, b] = if self.mode == GlassMode::Opal {
+            // Blend the base material toward the static opal palette. The
+            // live shader refines it from the actual backdrop; this keeps the
+            // fallback and high-tint surfaces visibly opalescent.
+            let palette = if theme.dark {
+                [36.0, 49.0, 112.0]
+            } else {
+                [227.0, 219.0, 252.0]
+            };
+            let blend = if has_backdrop { 0.42 } else { 0.70 };
+            [
+                egui::lerp(r as f32..=palette[0], blend).round() as u8,
+                egui::lerp(g as f32..=palette[1], blend).round() as u8,
+                egui::lerp(b as f32..=palette[2], blend).round() as u8,
+            ]
+        } else {
+            [r, g, b]
+        };
         frame.fill =
             Color32::from_rgba_unmultiplied(r, g, b, (f32::from(alpha) * opacity).round() as u8);
         if frame.stroke.width > 0.0 {
             let [light, dark] = match (self.mode, has_backdrop) {
-                (GlassMode::Frost, _) => [12, 15],
+                (GlassMode::Frost, _) => [12, 48],
                 // The lens already draws a directional rim. Keep the frame
                 // stroke quiet so the two edges do not add up to a hard line.
-                (GlassMode::SoftPrism | GlassMode::Prism, true) => [7, 10],
-                (GlassMode::SoftPrism, false) => [12, 17],
-                (GlassMode::Prism, false) => [15, 20],
+                // Dark themes lift the white edge so it stays readable on
+                // black; light themes keep their original quieter values.
+                (GlassMode::SoftPrism, true) => [7, 40],
+                (GlassMode::SoftPrism, false) => [12, 42],
+                (GlassMode::Prism, true) => [7, 40],
+                (GlassMode::Prism, false) => [15, 46],
+                (GlassMode::Opal, true) => [9, 42],
+                (GlassMode::Opal, false) => [13, 46],
             };
             let edge = if theme.dark {
                 Color32::from_white_alpha(dark)
@@ -454,6 +508,7 @@ impl Glass {
         let shadow = match self.mode {
             GlassMode::Frost => 0.55,
             GlassMode::SoftPrism | GlassMode::Prism => 0.65,
+            GlassMode::Opal => 0.62,
         };
         frame.shadow.color = frame.shadow.color.gamma_multiply(shadow);
         frame
@@ -482,7 +537,9 @@ impl Glass {
             } else {
                 1.0
             };
-        let strength = if theme.dark { 62.0 } else { 96.0 } * self.tuning.rim;
+        // Dark surfaces need a brighter sheen to read against black. Light
+        // surfaces keep their original sheen strength.
+        let strength = if theme.dark { 150.0 } else { 96.0 } * self.tuning.rim;
         for (inset, weight) in [(outer, 1.0), (inner, 0.0)] {
             for (position, normal) in outline(rect, corners, inset) {
                 let sheen = (-normal.y * 0.82 - normal.x * 0.45).max(0.0);
@@ -496,7 +553,28 @@ impl Glass {
             }
         }
         connect_rings(&mut mesh, 0);
-        Shape::mesh(mesh)
+        let sheen = Shape::mesh(mesh);
+        if !theme.dark {
+            return sheen;
+        }
+        // A fine, all-around hairline keeps the silhouette readable on black
+        // where the directional sheen falls off to zero (bottom and right).
+        let hairline = 0.5_f32.min(rect.size().min_elem() * 0.12);
+        let hairline_inner = (hairline + 1.0).min(rect.size().min_elem() * 0.35);
+        let hair_alpha = 40.0 * polish * (1.0 - self.tint * 0.4);
+        let mut edge = Mesh::default();
+        for (inset, weight) in [(hairline, 1.0), (hairline_inner, 0.0)] {
+            for (position, _) in outline(rect, corners, inset) {
+                let alpha = (hair_alpha * weight).round().clamp(0.0, 255.0) as u8;
+                edge.vertices.push(Vertex {
+                    pos: position,
+                    uv: WHITE_UV,
+                    color: Color32::from_white_alpha(alpha),
+                });
+            }
+        }
+        connect_rings(&mut edge, 0);
+        Shape::Vec(vec![sheen, Shape::mesh(edge)])
     }
 }
 
@@ -603,7 +681,12 @@ pub(crate) fn receive_overlay_light(
     }
 }
 
-/// Keeps the base material intact until a live backdrop can take over.
+/// Fades a live glass material in over an opening or closing transition.
+///
+/// With a renderer, the filtered backdrop is active from the first frame and
+/// the material fill, stroke and shadow ramp from transparent to the selected
+/// glass material. Without a renderer the base material is left intact so
+/// content never becomes invisible.
 pub(crate) struct GlassTransition {
     enabled: bool,
     live: Option<(Glass, Arc<dyn GlassRenderer>)>,
@@ -613,10 +696,10 @@ pub(crate) struct GlassTransition {
 impl GlassTransition {
     pub fn new(ctx: &Context, phase: f32, eligible: bool) -> Self {
         let glass = if eligible { Glass::context(ctx) } else { None };
-        let t = ((phase - 0.82) / 0.18).clamp(0.0, 1.0);
+        let t = phase.clamp(0.0, 1.0);
         let mix = t * t * (3.0 - 2.0 * t);
         let live = glass
-            .filter(|glass| glass.tint < 0.999 && mix > 0.001)
+            .filter(|glass| glass.tint < 0.999)
             .and_then(|glass| Glass::renderer(ctx).map(|renderer| (glass, renderer)));
         Self {
             enabled: glass.is_some(),
@@ -636,15 +719,12 @@ impl GlassTransition {
     pub fn frame(&self, theme: &Theme, mut frame: Frame) -> Frame {
         if let Some((glass, _)) = &self.live {
             let material = glass.tinted_frame(theme, frame, true);
-            frame.fill = frame.fill.lerp_to_gamma(material.fill, self.mix);
-            frame.stroke.color = frame
-                .stroke
-                .color
-                .lerp_to_gamma(material.stroke.color, self.mix);
-            frame.shadow.color = frame
-                .shadow
-                .color
-                .lerp_to_gamma(material.shadow.color, self.mix);
+            // Start fully clear so the first frame shows only the filtered
+            // backdrop; tint, stroke and shadow ramp to the material by the
+            // end of the transition.
+            frame.fill = material.fill.gamma_multiply(self.mix);
+            frame.stroke.color = material.stroke.color.gamma_multiply(self.mix);
+            frame.shadow.color = material.shadow.color.gamma_multiply(self.mix);
         }
         frame
     }
@@ -700,7 +780,7 @@ pub(crate) fn show_frame<R>(
     let glass = Glass::context(ui.ctx()).filter(|glass| glass.tint < 0.999);
     let result = match glass.zip(Glass::renderer(ui.ctx())) {
         Some((glass, renderer)) => {
-            glass.show_live_frame(ui, frame, profile, renderer.as_ref(), add)
+            glass.show_live_frame(ui, theme, frame, profile, renderer.as_ref(), add)
         }
         None => frame.show(ui, add),
     };

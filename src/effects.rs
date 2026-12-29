@@ -1,6 +1,7 @@
 //! Paint, interaction, and motion APIs for custom egui widgets.
 #![doc = include_str!("../docs/EFFECTS.md")]
 
+pub use crate::buoyant::Buoyant;
 pub use crate::fade_out::{FadeOut, FadeOutState};
 pub use crate::glass::{
     Glass, GlassBackdrop, GlassMode, GlassProfile, GlassRegion, GlassRenderer, GlassTuning,
@@ -26,6 +27,7 @@ pub use crate::relay::{
     Relay, RelayDrive, RelayEndpoint, RelayFade, RelayFit, RelayPose, RelaySide, RelaySnapshot,
     RelayStyle,
 };
+pub use crate::veil::Veil;
 pub use crate::{
     Easing, EffectSurface, FloatingMotion, MotionSettings, PageTransition, SlideSelect,
     SlideSelection,

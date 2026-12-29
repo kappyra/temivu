@@ -1,9 +1,9 @@
 # Glass surfaces
 
 Enable **Glass surfaces** on the Showcase Overview to choose the material used
-by navigation and overlays. **Glass studio** compares all four presets over a
+by navigation and overlays. **Glass studio** compares all five presets over a
 contrast chart or a photograph. Use **Use photo** to switch to the photograph
-and **Move backdrop** to see the same scene pan behind all four surfaces. Drag
+and **Move backdrop** to see the same scene pan behind all five surfaces. Drag
 a sample to move its lens, or focus it and use the arrow keys.
 
 - **Frost** diffuses fine details under an even matte tint and a fine outline.
@@ -15,10 +15,22 @@ a sample to move its lens, or focus it and use the arrow keys.
 - **Prism** keeps the clearer center and stronger refraction. Both prism
   presets add a thin, directional reflection over a shaded inner edge. The
   sharp and diffuse samples come from the same frame. [iOS lensing](https://developer.apple.com/videos/play/wwdc2025/219/?time=89) · [iOS 27 material refinements](https://developer.apple.com/videos/play/wwdc2026/102/?time=1363)
+- **Opal** is adaptive opalescent glass. Its lens samples the blurred backdrop:
+  a light backdrop becomes a soft lavender/champagne pearl, a dark backdrop
+  deepens into indigo, and a colored backdrop picks a harmonized complementary
+  tint. Without a live renderer it falls back to a static light-pearl or
+  deep-indigo surface. The adaptation happens in the live shader, so it changes
+  immediately as content moves behind the surface.
 
 **Glass tint** controls the strength of the surface color. **Optical settings**
 adjust blur, refraction and rim visibility for the chosen preset. High contrast
 uses opaque surfaces.
+
+On dark and black backdrops the glass edge stays readable: dark themes raise
+the frame stroke contrast for every glass surface. Surfaces drawn through
+`Glass::paint`, `Glass::show` and the floating navigation additionally lift the
+rim sheen and add a fine all-around hairline. Light-theme edges keep their
+existing, quieter values.
 
 The Showcase OpenGL renderer captures the visible region drawn so far in
 each frame, with padding for blur and refraction. When the region permits it,
@@ -31,15 +43,17 @@ surface moves. Foreground text and controls draw on top of the glass.
 
 The floating navigation adds a soft scroll-edge fade through the viewport edge
 and uses a wider vertical blur. During a Droplet transition, the optical mask
-follows the animated bounds and corners. The panel starts with its regular solid
-fill, then blends into glass over the filtered backdrop. Closing restores the
-solid fill before releasing the filter.
+follows the animated bounds and corners. With a live renderer, glass is active
+from the first frame of a reveal: the frame fill starts transparent and ramps
+to the material tint, stroke and shadow, so there is no opaque white flash
+before the glass arrives. Without a renderer, the solid fallback remains.
+Closing fades the glass out with the same material.
 
 ```rust
 use temivu::{Glass, GlassTuning};
 
 fn configure_glass(ctx: &egui::Context) {
-    let glass = Glass::soft_prism()
+    let glass = Glass::opal()
         .with_tint(0.24)
         .with_tuning(GlassTuning { blur: 1.6, refraction: 0.55, rim: 0.4 });
     Glass::set_context(ctx, Some(glass));
@@ -47,10 +61,11 @@ fn configure_glass(ctx: &egui::Context) {
 ```
 
 Use `Glass::frost()`, `Glass::clear_frost()`, `Glass::soft_prism()` and
-`Glass::prism()` on individual surfaces. Clear Frost uses `GlassMode::Frost`
-with its own tint and tuning, so an existing renderer can handle it through
-the same callback. Nest glass surfaces to sample the outer material beneath
-the inner one.
+`Glass::prism()` or `Glass::opal()` on individual surfaces. Clear Frost uses
+`GlassMode::Frost` with its own tint and tuning, and Opal uses
+`GlassMode::Opal` with its adaptive live shader, so an existing renderer can
+handle both through the same callback. Nest glass surfaces to sample the outer
+material beneath the inner one.
 
 ```rust
 use temivu::{Glass, GlassProfile, Theme};
@@ -93,5 +108,5 @@ Glass button. It inherits the context's Vesper style or uses `Vesper::subtle()`.
 Pass `.lighting(Some(style))` to tune it per button or `.lighting(None)` to turn
 it off. The highlight follows hover and press beneath the label, and the light
 can spill onto nearby surfaces. Showcase → Glass studio → Glass buttons lets
-you try the same interaction with all four materials. Start the native Showcase
+you try the same interaction with all five materials. Start the native Showcase
 at the studio with `cargo run --example showcase --features demo -- --glass-studio`.

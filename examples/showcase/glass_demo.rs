@@ -10,10 +10,17 @@ enum Preset {
     ClearFrost,
     SoftPrism,
     Prism,
+    Opal,
 }
 
 impl Preset {
-    const ALL: [Self; 4] = [Self::Frost, Self::ClearFrost, Self::SoftPrism, Self::Prism];
+    const ALL: [Self; 5] = [
+        Self::Frost,
+        Self::ClearFrost,
+        Self::SoftPrism,
+        Self::Prism,
+        Self::Opal,
+    ];
 
     fn label(self) -> &'static str {
         match self {
@@ -21,6 +28,7 @@ impl Preset {
             Self::ClearFrost => "Clear Frost",
             Self::SoftPrism => "Soft Prism",
             Self::Prism => "Prism",
+            Self::Opal => "Opal",
         }
     }
 
@@ -30,6 +38,7 @@ impl Preset {
             Self::ClearFrost => Glass::clear_frost(),
             Self::SoftPrism => Glass::soft_prism(),
             Self::Prism => Glass::prism(),
+            Self::Opal => Glass::opal(),
         }
     }
 
@@ -251,6 +260,7 @@ impl GlassDemo {
                         Preset::ClearFrost => "Clear Frost glassmorphism",
                         Preset::SoftPrism => "Soft Prism optical glass",
                         Preset::Prism => "Prism optical glass",
+                        Preset::Opal => "Opal adaptive glass",
                     };
                     ui.label(egui::RichText::new(title).strong());
                     ui.add_space(3.0);
@@ -292,6 +302,7 @@ impl GlassDemo {
                             Preset::ClearFrost => "Clear Frost tint",
                             Preset::SoftPrism => "Soft Prism tint",
                             Preset::Prism => "Prism tint",
+                            Preset::Opal => "Opal tint",
                         })
                         .filled(true)
                         .show(ui);
@@ -427,6 +438,7 @@ impl Artwork {
                 Preset::ClearFrost => 4.8,
                 Preset::SoftPrism => 4.2,
                 Preset::Prism => 1.7,
+                Preset::Opal => 3.0,
             };
             ctx.load_texture(
                 preset.label(),

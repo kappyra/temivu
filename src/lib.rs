@@ -9,6 +9,7 @@ pub mod avatar;
 pub mod badge;
 pub mod bottom_navigation;
 pub mod breadcrumb;
+pub mod buoyant;
 pub mod button;
 pub mod calendar;
 pub mod card;
@@ -60,6 +61,7 @@ pub mod toast;
 pub mod toaster;
 pub mod tokens;
 pub mod tooltip;
+pub mod veil;
 pub mod video_player;
 
 pub use accordion::{AccordionItem, AccordionState};
@@ -72,6 +74,7 @@ pub use avatar::Avatar;
 pub use badge::{Badge, BadgeStyle, BadgeVariant};
 pub use bottom_navigation::{FloatingNavigation, NavigationItem, bottom_navigation};
 pub use breadcrumb::{Breadcrumb, BreadcrumbItem};
+pub use buoyant::Buoyant;
 pub use button::{Button, ButtonSize, ButtonVariant, InputMode};
 pub use calendar::{
     Calendar, CalendarLabels, CalendarResponse, CalendarState, CalendarStyle, Date, DateError,
@@ -153,6 +156,7 @@ pub use toast::{Toast, ToastState, ToastStatus, ToastVariant};
 pub use toaster::{NotificationCenterLabels, ToastEntry, Toaster, ToasterResponse, ToasterState};
 pub use tokens::{Breakpoints, FieldSizes, Sizes, ViewportClass};
 pub use tooltip::link_preview;
+pub use veil::Veil;
 pub use video_player::{
     VideoAction, VideoPlayer, VideoPlayerState, VideoStatus, Volume, volume_control,
 };

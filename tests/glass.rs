@@ -21,6 +21,138 @@ fn region(shape: &Shape) -> Option<&GlassRegion> {
     }
 }
 
+#[derive(Default)]
+struct PaintedGlass {
+    fill: Color32,
+    stroke: egui::Stroke,
+    region: Option<GlassRegion>,
+    vertices: Vec<egui::epaint::Vertex>,
+}
+
+fn rect_fill(shape: &Shape, target: Rect) -> Option<Color32> {
+    match shape {
+        Shape::Rect(rect) if rect.rect == target => Some(rect.fill),
+        Shape::Vec(shapes) => shapes.iter().find_map(|shape| rect_fill(shape, target)),
+        _ => None,
+    }
+}
+
+fn rect_stroke(shape: &Shape, target: Rect) -> Option<egui::Stroke> {
+    match shape {
+        Shape::Rect(rect) if rect.rect == target => Some(rect.stroke),
+        Shape::Vec(shapes) => shapes.iter().find_map(|shape| rect_stroke(shape, target)),
+        _ => None,
+    }
+}
+
+fn collect_vertices(shape: &Shape, out: &mut Vec<egui::epaint::Vertex>) {
+    match shape {
+        Shape::Mesh(mesh) => out.extend(mesh.vertices.iter().cloned()),
+        Shape::Vec(shapes) => {
+            for shape in shapes {
+                collect_vertices(shape, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Paint one glass surface without content and collect the frame, callback
+/// region and every rim vertex it produced.
+fn paint_glass(
+    ctx: &Context,
+    theme: &Theme,
+    glass: Glass,
+    rect: Rect,
+    frame: Frame,
+) -> PaintedGlass {
+    let mut output = ctx.run_ui(Default::default(), |ui| {
+        glass.paint(ui.painter(), theme, rect, frame, None);
+    });
+    output.textures_delta.clear();
+    let mut painted = PaintedGlass::default();
+    let mut found_fill = false;
+    let mut found_stroke = false;
+    for entry in &output.shapes {
+        if !found_fill && let Some(fill) = rect_fill(&entry.shape, rect) {
+            painted.fill = fill;
+            found_fill = true;
+        }
+        if !found_stroke && let Some(stroke) = rect_stroke(&entry.shape, rect) {
+            painted.stroke = stroke;
+            found_stroke = true;
+        }
+        if painted.region.is_none() {
+            painted.region = region(&entry.shape).copied();
+        }
+        collect_vertices(&entry.shape, &mut painted.vertices);
+    }
+    assert!(found_fill, "glass paints its frame rect");
+    assert!(found_stroke, "glass frame carries a stroke");
+    painted
+}
+
+fn red_fill_alpha(shape: &Shape) -> Option<u8> {
+    let color = match shape {
+        Shape::Rect(rect) => rect.fill,
+        Shape::Path(path) => path.fill,
+        Shape::Vec(shapes) => return shapes.iter().find_map(red_fill_alpha),
+        _ => return None,
+    };
+    let [r, g, b, a] = color.to_srgba_unmultiplied();
+    (r > 180 && g < 40 && b < 40).then_some(a)
+}
+
+fn droplet_dialog_setup(ctx: &Context) -> (Theme, Frame) {
+    let theme = Theme::light();
+    theme.apply(ctx);
+    ctx.all_styles_mut(|style| style.animation_time = 0.2);
+    let frame = Frame::new()
+        .fill(Color32::from_rgb(210, 12, 20))
+        .inner_margin(16)
+        .corner_radius(24);
+    (theme, frame)
+}
+
+fn render_droplet_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    frame: Frame,
+    id: &str,
+    time: f64,
+    open: bool,
+) -> (Option<u8>, Option<f32>) {
+    let mut open = open;
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            time: Some(time),
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(480.0, 420.0))),
+            ..Default::default()
+        },
+        |ui| {
+            Dialog::new(egui::Id::unique(id), "Example")
+                .theme(theme)
+                .source(Rect::from_center_size(pos2(230.0, 210.0), vec2(44.0, 44.0)))
+                .frame(frame)
+                .show(ui.ctx(), &mut open, |ui| {
+                    ui.set_width(160.0);
+                    ui.label("Apply");
+                });
+        },
+    );
+    output.textures_delta.clear();
+    let fill = output
+        .shapes
+        .iter()
+        .find_map(|entry| red_fill_alpha(&entry.shape));
+    let backdrop = output
+        .shapes
+        .iter()
+        .find_map(|entry| region(&entry.shape))
+        .map(|glass| glass.strength);
+    (fill, backdrop)
+}
+
 #[test]
 fn glass_frame_wraps_arbitrary_content_and_preserves_its_bounds() {
     let ctx = Context::default();
@@ -162,75 +294,80 @@ fn live_glass_adds_a_paint_callback_without_moving_the_dialog_content() {
 }
 
 #[test]
-fn droplet_retains_a_solid_surface_until_the_filtered_backdrop_is_ready() {
-    fn fill_alpha(shape: &Shape) -> Option<u8> {
-        let color = match shape {
-            Shape::Rect(rect) => rect.fill,
-            Shape::Path(path) => path.fill,
-            Shape::Vec(shapes) => return shapes.iter().find_map(fill_alpha),
-            _ => return None,
-        };
-        let [r, g, b, a] = color.to_srgba_unmultiplied();
-        (r > 180 && g < 40 && b < 40).then_some(a)
-    }
-
+fn glass_transition_starts_transparent_with_live_glass_then_tints() {
     let ctx = Context::default();
-    let theme = Theme::light();
-    theme.apply(&ctx);
-    ctx.all_styles_mut(|style| style.animation_time = 0.2);
+    let (theme, frame) = droplet_dialog_setup(&ctx);
     Glass::set_context(&ctx, Some(Glass::new(0.2)));
     Glass::set_renderer(&ctx, Some(Arc::new(TestRenderer)));
-    let frame = Frame::new()
-        .fill(Color32::from_rgb(210, 12, 20))
-        .inner_margin(16)
-        .corner_radius(24);
-    let render = |time, mut open| {
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                time: Some(time),
-                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(480.0, 420.0))),
-                ..Default::default()
-            },
-            |ui| {
-                Dialog::new(egui::Id::unique("solid-droplet"), "Example")
-                    .theme(&theme)
-                    .source(Rect::from_center_size(pos2(230.0, 210.0), vec2(44.0, 44.0)))
-                    .frame(frame)
-                    .show(ui.ctx(), &mut open, |ui| {
-                        ui.set_width(160.0);
-                        ui.label("Apply");
-                    });
-            },
-        );
-        output.textures_delta.clear();
-        (
-            output
-                .shapes
-                .iter()
-                .find_map(|entry| fill_alpha(&entry.shape)),
-            output
-                .shapes
-                .iter()
-                .find_map(|entry| region(&entry.shape))
-                .map(|glass| glass.strength),
-        )
-    };
+    let render =
+        |time, open| render_droplet_dialog(&ctx, &theme, frame, "clear-entrance", time, open);
 
-    render(0.0, false);
-    render(0.01, true);
-    assert_eq!(render(0.10, true), (Some(255), None));
-    let (settled, backdrop) = render(1.0, true);
-    assert!(settled.is_some_and(|alpha| alpha < 220));
-    assert_eq!(backdrop, Some(1.0));
+    assert_eq!(render(0.0, false), (None, None));
+    // The very first opening frame already samples the live backdrop while
+    // the fill is still transparent: no opaque white/card flash.
+    let (first_fill, first_backdrop) = render(0.01, true);
+    assert_eq!(
+        first_backdrop,
+        Some(1.0),
+        "glass is active on the first frame"
+    );
+    assert!(
+        first_fill.is_none_or(|alpha| alpha <= 8),
+        "the first fill should be transparent, got {first_fill:?}"
+    );
+    let (early_fill, early_backdrop) = render(0.10, true);
+    assert_eq!(early_backdrop, Some(1.0));
+    let early = early_fill.expect("the fill is already ramping");
+    assert!(
+        (0..60).contains(&early),
+        "early fill should stay mostly transparent, got {early}"
+    );
 
+    // By the end the fill has ramped to the Prism material tint.
+    let (settled, settled_backdrop) = render(1.0, true);
+    assert_eq!(settled_backdrop, Some(1.0));
+    let settled = settled.expect("settled glass fill");
+    assert!(
+        (80..=120).contains(&settled),
+        "settled fill should carry the Prism tint, got {settled}"
+    );
+    assert!(settled > early);
+
+    // Closing keeps the glass active and clears the fill back towards
+    // transparent instead of dropping to an opaque surface.
     render(1.01, false);
-    assert_eq!(render(1.10, false), (Some(255), None));
-    assert_eq!(render(2.0, false), (None, None));
+    let (closing_fill, closing_backdrop) = render(1.10, false);
+    assert_eq!(
+        closing_backdrop,
+        Some(1.0),
+        "glass stays active while closing"
+    );
+    let closing = closing_fill.expect("closing fill");
+    assert!(
+        closing > 0 && closing < settled,
+        "closing fill should be fading, got {closing}"
+    );
+    assert_eq!(render(1.50, false), (None, None));
 
+    // Removing the renderer restores the opaque fallback so content never
+    // disappears.
     render(2.01, true);
-    render(3.0, true);
+    assert_eq!(render(3.0, true).1, Some(1.0));
     Glass::set_renderer(&ctx, None);
     assert_eq!(render(3.02, true), (Some(255), None));
+}
+
+#[test]
+fn glass_transition_keeps_the_opaque_fallback_without_a_renderer() {
+    let ctx = Context::default();
+    let (theme, frame) = droplet_dialog_setup(&ctx);
+    Glass::set_context(&ctx, Some(Glass::new(0.2)));
+    let render =
+        |time, open| render_droplet_dialog(&ctx, &theme, frame, "opaque-fallback", time, open);
+    assert_eq!(render(0.0, false), (None, None));
+    render(0.01, true);
+    assert_eq!(render(0.10, true), (Some(255), None));
+    assert_eq!(render(1.0, true), (Some(255), None));
 }
 
 #[test]
@@ -358,4 +495,227 @@ fn glass_buttons_light_with_vesper_and_keep_press_strokes_off() {
     harness.event(primary(false));
     harness.run_steps(4);
     assert_eq!(*harness.state(), 1);
+}
+
+#[test]
+fn opal_is_an_adaptive_live_material() {
+    assert_eq!(Glass::opal(), Glass::new(0.2).mode(GlassMode::Opal));
+    let ctx = Context::default();
+    Glass::set_renderer(&ctx, Some(Arc::new(TestRenderer)));
+    let theme = Theme::light();
+    let rect = Rect::from_min_size(pos2(20.0, 20.0), vec2(200.0, 76.0));
+    let frame = Frame::new().fill(Color32::WHITE).corner_radius(22);
+
+    let opal = paint_glass(&ctx, &theme, Glass::opal(), rect, frame);
+    let region = opal.region.expect("Opal uses the live renderer");
+    assert_eq!(region.mode, GlassMode::Opal);
+    assert_eq!(region.tint, 0.2);
+    assert_eq!(region.tuning, GlassTuning::default());
+    // The base fill stays light so the shader's adaptive tint remains visible.
+    assert!(
+        opal.fill.a() < 90,
+        "Opal live fill should be light, got alpha {}",
+        opal.fill.a()
+    );
+
+    let explicit = paint_glass(
+        &ctx,
+        &theme,
+        Glass::new(0.35).mode(GlassMode::Opal),
+        rect,
+        frame,
+    );
+    let explicit = explicit.region.expect("explicit Opal mode");
+    assert_eq!(explicit.mode, GlassMode::Opal);
+    assert_eq!(explicit.tint, 0.35);
+
+    let prism = paint_glass(&ctx, &theme, Glass::prism(), rect, frame);
+    assert!(
+        opal.fill.a() < prism.fill.a(),
+        "Opal should tint less through the frame than Prism: {} vs {}",
+        opal.fill.a(),
+        prism.fill.a()
+    );
+}
+
+#[test]
+fn opal_fallback_tints_light_and_dark_surfaces() {
+    let ctx = Context::default();
+    let rect = Rect::from_min_size(pos2(24.0, 24.0), vec2(200.0, 80.0));
+    let render = |theme: &Theme, card: Color32| {
+        paint_glass(
+            &ctx,
+            theme,
+            Glass::opal(),
+            rect,
+            Frame::new().fill(card).corner_radius(22),
+        )
+    };
+
+    let light = render(&Theme::light(), Color32::WHITE);
+    let dark = render(&Theme::dark(), Color32::from_rgb(23, 23, 23));
+    assert!(light.region.is_none(), "the fallback has no live backdrop");
+    assert!(dark.region.is_none(), "the fallback has no live backdrop");
+
+    let [light_r, _, light_b, light_a] = light.fill.to_srgba_unmultiplied();
+    let [dark_r, _, dark_b, dark_a] = dark.fill.to_srgba_unmultiplied();
+    assert!(light_a > 200, "light fallback stays opaque: {light_a}");
+    assert!(dark_a > 200, "dark fallback stays opaque: {dark_a}");
+    assert!(
+        light_b > light_r,
+        "light fallback should be opalescent lavender, got {:?}",
+        light.fill
+    );
+    assert!(
+        dark_b > dark_r + 30,
+        "dark fallback should be deep indigo, got {:?}",
+        dark.fill
+    );
+    let luma = |fill: Color32| {
+        let [r, g, b, _] = fill.to_srgba_unmultiplied();
+        0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b)
+    };
+    assert!(luma(dark.fill) < luma(light.fill));
+}
+
+#[test]
+fn dark_theme_lifts_glass_stroke_and_rim_contrast() {
+    let ctx = Context::default();
+    let rect = Rect::from_min_size(pos2(24.0, 24.0), vec2(220.0, 96.0));
+    let frame = |theme: &Theme| {
+        Frame::new()
+            .fill(if theme.dark {
+                Color32::from_rgb(23, 23, 23)
+            } else {
+                Color32::WHITE
+            })
+            .stroke(egui::Stroke::new(1.0, theme.border))
+            .corner_radius(22)
+    };
+    let light_theme = Theme::light();
+    let dark_theme = Theme::dark();
+    let max_alpha = |vertices: &[egui::epaint::Vertex]| {
+        vertices
+            .iter()
+            .map(|vertex| vertex.color.a())
+            .max()
+            .unwrap_or(0)
+    };
+    let right_edge_alpha = |vertices: &[egui::epaint::Vertex]| {
+        vertices
+            .iter()
+            .filter(|vertex| {
+                vertex.pos.x >= rect.right() - 2.0
+                    && vertex.pos.y > rect.top() + 8.0
+                    && vertex.pos.y < rect.bottom() - 8.0
+            })
+            .map(|vertex| vertex.color.a())
+            .max()
+            .unwrap_or(0)
+    };
+
+    // Fallback rim: the dark theme raises both the sheen and adds a fine
+    // all-around hairline so the boundary reads against black.
+    let light = paint_glass(
+        &ctx,
+        &light_theme,
+        Glass::prism(),
+        rect,
+        frame(&light_theme),
+    );
+    let dark = paint_glass(&ctx, &dark_theme, Glass::prism(), rect, frame(&dark_theme));
+    assert!(light.region.is_none() && dark.region.is_none());
+    assert!(
+        dark.stroke.color.a() >= 40 && dark.stroke.color.a() > light.stroke.color.a(),
+        "dark stroke {} should exceed light stroke {}",
+        dark.stroke.color.a(),
+        light.stroke.color.a()
+    );
+    assert!(
+        max_alpha(&dark.vertices) > max_alpha(&light.vertices),
+        "dark rim sheen {} should exceed light sheen {}",
+        max_alpha(&dark.vertices),
+        max_alpha(&light.vertices)
+    );
+    assert!(max_alpha(&dark.vertices) >= 80);
+    assert!(
+        right_edge_alpha(&dark.vertices) >= 20,
+        "dark rim should add a right-edge hairline, got {}",
+        right_edge_alpha(&dark.vertices)
+    );
+    assert!(
+        right_edge_alpha(&light.vertices) <= 4,
+        "light rim should keep its directional sheen only"
+    );
+
+    // Live glass uses the frame stroke plus the optical rim. Dark lifts the
+    // stroke above the light value and above the theme's own border.
+    let live_ctx = Context::default();
+    Glass::set_renderer(&live_ctx, Some(Arc::new(TestRenderer)));
+    let light_live = paint_glass(
+        &live_ctx,
+        &light_theme,
+        Glass::prism(),
+        rect,
+        frame(&light_theme),
+    );
+    let dark_live = paint_glass(
+        &live_ctx,
+        &dark_theme,
+        Glass::prism(),
+        rect,
+        frame(&dark_theme),
+    );
+    assert!(light_live.region.is_some() && dark_live.region.is_some());
+    assert_eq!(
+        light_live.stroke.color.a(),
+        7,
+        "light Prism edge keeps its original value"
+    );
+    assert!(
+        dark_live.stroke.color.a() >= 30
+            && dark_live.stroke.color.a() > dark_theme.border.a()
+            && dark_live.stroke.color.a() > light_live.stroke.color.a(),
+        "dark live stroke {} should be readable above border {} and light {}",
+        dark_live.stroke.color.a(),
+        dark_theme.border.a(),
+        light_live.stroke.color.a()
+    );
+    assert!(max_alpha(&dark_live.vertices) > max_alpha(&light_live.vertices));
+}
+
+#[test]
+fn light_theme_edges_for_existing_materials_are_unchanged() {
+    let rect = Rect::from_min_size(pos2(24.0, 24.0), vec2(200.0, 80.0));
+    let theme = Theme::light();
+    let frame = Frame::new()
+        .fill(Color32::WHITE)
+        .stroke(egui::Stroke::new(1.0, theme.border))
+        .corner_radius(22);
+    let cases = [
+        ("Frost", Glass::frost(), 12u8, 12u8),
+        ("Clear Frost", Glass::clear_frost(), 9, 9),
+        ("Soft Prism", Glass::soft_prism(), 7, 12),
+        ("Prism", Glass::prism(), 7, 15),
+    ];
+    for (name, glass, live_alpha, fallback_alpha) in cases {
+        let ctx = Context::default();
+        let fallback = paint_glass(&ctx, &theme, glass, rect, frame);
+        assert_eq!(
+            fallback.stroke.color.a(),
+            fallback_alpha,
+            "{name} fallback edge changed on the light theme"
+        );
+        assert!(fallback.region.is_none());
+
+        let live_ctx = Context::default();
+        Glass::set_renderer(&live_ctx, Some(Arc::new(TestRenderer)));
+        let live = paint_glass(&live_ctx, &theme, glass, rect, frame);
+        assert_eq!(
+            live.stroke.color.a(),
+            live_alpha,
+            "{name} live edge changed on the light theme"
+        );
+        assert!(live.region.is_some());
+    }
 }

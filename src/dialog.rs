@@ -184,14 +184,23 @@ impl<'a> Dialog<'a> {
             .unwrap_or_else(|| egui::Modal::default_area(self.id))
             .sense(egui::Sense::focusable_noninteractive())
             .fade_in(false);
-        let motion = self
-            .liquid
-            .unwrap_or_else(|| crate::liquid::LiquidStyle::context_default(ctx));
         let travel = if matches!(self.travel, OverlayTravel::Source) && source.is_none() {
             OverlayTravel::Center
         } else {
             self.travel
         };
+        // An explicit `.liquid(...)` always wins. Otherwise a centered dialog
+        // reveals with Pearl, a source-anchored or directional one keeps
+        // Droplet, and an application-wide context default still overrides both.
+        let motion = self.liquid.unwrap_or_else(|| {
+            if let Some(motion) = crate::liquid::LiquidStyle::explicit_context_default(ctx) {
+                motion
+            } else if source.is_some() || !matches!(travel, OverlayTravel::Center) {
+                crate::liquid::LiquidStyle::droplet()
+            } else {
+                crate::liquid::LiquidStyle::pearl()
+            }
+        });
         let mut transition = crate::liquid::OverlayPass::begin(
             ctx,
             area.layer(),

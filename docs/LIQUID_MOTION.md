@@ -1,9 +1,11 @@
 # Droplet motion
 
-Droplet is Temivu's default for opening, closing, and resizing surfaces. Pages,
-dialogs, popovers, drawers, sheets, notifications and inline resizing share its
-spring. Compact surfaces grow from their trigger. Anchored popovers can form a
-liquid neck as they separate or rejoin.
+Droplet is Temivu's default for opening, closing, and resizing source-connected
+surfaces. Pages, source-anchored dialogs, popovers, drawers, notifications and
+inline resizing share its spring. Centered dialogs reveal with Pearl by default
+and sheets with Tide (a bottom-travelling Bloom-like slide); explicit styles
+still override those widget defaults. Compact surfaces grow from their trigger.
+Anchored popovers can form a liquid neck as they separate or rejoin.
 
 The default nominal spring duration is 374 ms for opening and 307 ms for
 closing. Reduced motion snaps to the destination. The older Bloom preset remains
@@ -24,8 +26,10 @@ The source contains an analytic velocity-preserving spring, not a fluid simulato
 ## Configure floating widgets
 
 `Popover`, `Select`, `MultiSelect`, `Autocomplete`, `DateField`, `Dialog` and
-`NavigationMenu` use Droplet by default. For those widgets, pass a
-`LiquidStyle` through `.liquid(...)` or set a context-wide preset with
+`NavigationMenu` use Droplet by default. Centered `Dialog` uses
+`LiquidStyle::pearl()` and `Sheet` uses `LiquidStyle::tide()` by default;
+source-anchored dialogs keep Droplet. For those widgets, pass a `LiquidStyle`
+through `.liquid(...)` (or `Sheet::motion`) or set a context-wide preset with
 `LiquidStyle::set_context_default`. The style controls the gap, blend radius,
 spring duration and damping. Duration scales with `Theme::motion.normal`.
 
@@ -41,7 +45,7 @@ Droplet moves the contents with the panel and fits them within its rounded outli
 
 First/reopened Area sizing passes request a same-frame egui discard so invisible sizing shapes cannot overwrite the exit snapshot. Settled frame bounds already include padding; painting does not add it twice.
 
-A centered dialog expands from a small rounded surface near the viewport center and reveals its content as it grows. A dialog with `Dialog::source_response(&response)` follows the Droplet spring in both directions. With a separated trigger, it uses a liquid neck. If the final window overlaps its trigger, one silhouette expands from the trigger bounds and retracts into them. Both paths move and reveal the dialog contents with the surface. Drawers and bottom sheets expand from the edge they are anchored to. Toasts expand from a small rounded seed at the bottom of the card. `Dialog::area` reuses egui positioning. Call these controls every frame, including when closed.
+A centered dialog reveals with Pearl: the card, corners and content scale uniformly from the viewport center while fading in. A dialog with `Dialog::source_response(&response)` follows the Droplet spring in both directions instead. With a separated trigger, it uses a liquid neck. If the final window overlaps its trigger, one silhouette expands from the trigger bounds and retracts into them. Both paths move and reveal the dialog contents with the surface. Sheets use Tide to slide up from the bottom edge with a subtle scale. Toasts expand from a small rounded seed at the bottom of the card. `Dialog::area` reuses egui positioning. Call these controls every frame, including when closed.
 
 ## Review and limits
 

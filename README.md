@@ -89,6 +89,8 @@ Create a theme such as `Theme::light()` in the host, apply it to the egui contex
 - [Navigation menus and responsive presentation](docs/NAVIGATION_MENU.md)
 - [Motion system and custom animation API](docs/MOTION.md)
 - [Animation and effect APIs](docs/EFFECTS.md)
+- [Buoyant floating surfaces](docs/BUOYANT.md)
+- [Veil edge blur](docs/VEIL.md)
 - [Adaptive layout](docs/ADAPTIVE_LAYOUT.md)
 - [Relay shared-element transitions](docs/SHARED_ELEMENT.md)
 - [Droplet motion](docs/LIQUID_MOTION.md)

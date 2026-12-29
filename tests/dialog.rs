@@ -388,3 +388,390 @@ fn overlapping_droplet_dialog_matches_the_trigger_in_both_directions() {
     let retracting = width(&render(1.10, false)).expect("matched closing outline");
     assert!((44.0..192.0).contains(&retracting));
 }
+
+const PEARL_FILL: egui::Color32 = egui::Color32::from_rgb(214, 228, 242);
+const DIAGNOSTIC_FILL: egui::Color32 = egui::Color32::from_rgb(204, 222, 218);
+
+// The fade multiplies every channel, so intermediate frames do not have the
+// settled fill bytes. Identify the card by geometry instead: it is the only
+// filled surface narrower than the screen (the modal barrier spans it).
+fn card_rect(shape: &egui::Shape, screen: egui::Rect) -> Option<egui::Rect> {
+    match shape {
+        egui::Shape::Rect(rect)
+            if rect.fill.a() > 0 && rect.rect.width() < screen.width() - 1.0 =>
+        {
+            Some(rect.rect)
+        }
+        egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| card_rect(shape, screen)),
+        _ => None,
+    }
+}
+
+fn path_rect(shape: &egui::Shape) -> Option<egui::Rect> {
+    match shape {
+        egui::Shape::Path(path) if path.fill.a() > 0 => Some(egui::Rect::from_points(&path.points)),
+        egui::Shape::Vec(shapes) => shapes.iter().find_map(path_rect),
+        _ => None,
+    }
+}
+
+fn output_card_width(output: &egui::FullOutput, screen: egui::Rect) -> Option<f32> {
+    output
+        .shapes
+        .iter()
+        .find_map(|entry| card_rect(&entry.shape, screen).map(|rect| rect.width()))
+}
+
+fn output_card_kind(output: &egui::FullOutput, screen: egui::Rect) -> Option<&'static str> {
+    output.shapes.iter().find_map(|entry| {
+        if card_rect(&entry.shape, screen).is_some() {
+            Some("rect")
+        } else if path_rect(&entry.shape).is_some() {
+            Some("path")
+        } else {
+            None
+        }
+    })
+}
+
+fn output_has_fill_path(output: &egui::FullOutput) -> bool {
+    output
+        .shapes
+        .iter()
+        .any(|entry| path_rect(&entry.shape).is_some())
+}
+
+fn text_size(shape: &egui::Shape, text: &str) -> Option<egui::Vec2> {
+    match shape {
+        egui::Shape::Text(label) if label.galley.text() == text => Some(label.galley.size()),
+        egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| text_size(shape, text)),
+        _ => None,
+    }
+}
+
+fn output_text_size(output: &egui::FullOutput, text: &str) -> Option<egui::Vec2> {
+    output
+        .shapes
+        .iter()
+        .find_map(|entry| text_size(&entry.shape, text))
+}
+
+/// Render an early frame of a centered dialog, optionally with a source,
+/// an explicit `.liquid(...)` or an explicit context default.
+fn early_dialog(
+    id: &'static str,
+    motion: Option<temivu::liquid::LiquidStyle>,
+    source: Option<egui::Rect>,
+    context_default: Option<temivu::liquid::LiquidStyle>,
+) -> egui::FullOutput {
+    let ctx = egui::Context::default();
+    let theme = temivu::Theme::light();
+    theme.apply(&ctx);
+    ctx.all_styles_mut(|style| style.animation_time = 0.2);
+    if let Some(default) = context_default {
+        default.set_context_default(&ctx);
+    }
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 480.0));
+    let render = |time, mut open: bool| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                let mut dialog = Dialog::new(egui::Id::unique(id), "Example")
+                    .theme(&theme)
+                    .frame(
+                        egui::Frame::new()
+                            .fill(DIAGNOSTIC_FILL)
+                            .inner_margin(16)
+                            .corner_radius(24),
+                    );
+                if let Some(source) = source {
+                    dialog = dialog.source(source);
+                }
+                if let Some(motion) = motion {
+                    dialog = dialog.liquid(motion);
+                }
+                dialog.show(ui.ctx(), &mut open, |ui| {
+                    ui.set_width(200.0);
+                    ui.label("Example content");
+                });
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(0.0, false);
+    render(0.05, true);
+    render(0.14, true)
+}
+
+#[test]
+fn centered_dialog_defaults_to_pearl_and_scales_its_content() {
+    let ctx = egui::Context::default();
+    let theme = temivu::Theme::light();
+    theme.apply(&ctx);
+    ctx.all_styles_mut(|style| style.animation_time = 0.2);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 500.0));
+    let render = |time, mut open: bool| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                Dialog::new(egui::Id::unique("pearl-default"), "Example")
+                    .theme(&theme)
+                    .frame(
+                        egui::Frame::new()
+                            .fill(PEARL_FILL)
+                            .corner_radius(24)
+                            .inner_margin(16),
+                    )
+                    .show(ui.ctx(), &mut open, |ui| {
+                        ui.set_width(320.0);
+                        ui.label("Pearl content");
+                    });
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(0.0, false);
+    render(0.05, true);
+    let early = render(0.14, true);
+    let settled = render(1.0, true);
+    let early_width = output_card_width(&early, screen).expect("early Pearl card");
+    let settled_width = output_card_width(&settled, screen).expect("settled Pearl card");
+    assert!(
+        early_width < settled_width * 0.8,
+        "early={early_width}, settled={settled_width}"
+    );
+    assert!(early_width > settled_width * 0.35);
+    assert!(
+        !output_has_fill_path(&early),
+        "a centered dialog must not use the matched Droplet outline"
+    );
+    let early_text = output_text_size(&early, "Pearl content").expect("early scaled label");
+    let settled_text = output_text_size(&settled, "Pearl content").expect("settled label");
+    assert!(
+        early_text.x < settled_text.x * 0.8,
+        "early={early_text:?}, settled={settled_text:?}"
+    );
+    // Pearl attaches the content to the surface: both shrink by the same
+    // uniform spring scale rather than keeping full-size text (Bloom) or a
+    // restrained 0.80+ reveal (Droplet).
+    let card_ratio = early_width / settled_width;
+    let text_ratio = early_text.x / settled_text.x;
+    assert!(
+        (card_ratio - text_ratio).abs() < 0.04,
+        "card ratio={card_ratio}, text ratio={text_ratio}"
+    );
+}
+
+#[test]
+fn centered_dialog_motion_respects_source_overrides_and_context_defaults() {
+    use egui::{Rect, pos2, vec2};
+    use temivu::liquid::LiquidStyle;
+
+    let source = Rect::from_center_size(pos2(320.0, 236.0), vec2(44.0, 44.0));
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(640.0, 480.0));
+    let kind = |output: &egui::FullOutput| output_card_kind(output, screen);
+    let centered = early_dialog("centered-default", None, None, None);
+    assert_eq!(
+        kind(&centered),
+        Some("rect"),
+        "a centered dialog without configuration reveals with Pearl"
+    );
+    let anchored = early_dialog("source-default", None, Some(source), None);
+    assert_eq!(
+        kind(&anchored),
+        Some("path"),
+        "a source-anchored dialog keeps the Droplet connection"
+    );
+    let centered_text = output_text_size(&centered, "Example content").expect("Pearl label");
+    let settled_text = {
+        // The same content settled gives the reference text size.
+        let ctx = egui::Context::default();
+        let theme = temivu::Theme::light();
+        theme.apply(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.2);
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(640.0, 480.0));
+        let render = |time, mut open: bool| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    Dialog::new(egui::Id::unique("centered-settled"), "Example")
+                        .theme(&theme)
+                        .frame(
+                            egui::Frame::new()
+                                .fill(DIAGNOSTIC_FILL)
+                                .inner_margin(16)
+                                .corner_radius(24),
+                        )
+                        .show(ui.ctx(), &mut open, |ui| {
+                            ui.set_width(200.0);
+                            ui.label("Example content");
+                        });
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        render(0.0, false);
+        render(0.05, true);
+        render(1.0, true)
+    };
+    let settled_text = output_text_size(&settled_text, "Example content").expect("settled label");
+    assert!(
+        centered_text.x < settled_text.x * 0.8,
+        "Pearl scales the content with the surface"
+    );
+    let anchored_pearl = early_dialog(
+        "source-pearl",
+        Some(LiquidStyle::pearl()),
+        Some(source),
+        None,
+    );
+    assert_eq!(
+        kind(&anchored_pearl),
+        Some("rect"),
+        "explicit Pearl overrides the source connection"
+    );
+    let centered_droplet =
+        early_dialog("centered-droplet", Some(LiquidStyle::droplet()), None, None);
+    assert_eq!(
+        kind(&centered_droplet),
+        Some("path"),
+        "explicit Droplet overrides the centered Pearl default"
+    );
+    let context_droplet = early_dialog("context-droplet", None, None, Some(LiquidStyle::droplet()));
+    assert_eq!(
+        kind(&context_droplet),
+        Some("path"),
+        "an explicit context default still overrides the Pearl default"
+    );
+}
+
+#[test]
+fn pearl_dialog_closes_with_a_scaled_fading_snapshot() {
+    let ctx = egui::Context::default();
+    let theme = temivu::Theme::light();
+    theme.apply(&ctx);
+    ctx.all_styles_mut(|style| style.animation_time = 0.2);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 500.0));
+    let calls = std::cell::Cell::new(0usize);
+    let render = |time, mut open: bool| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                Dialog::new(egui::Id::unique("pearl-close"), "Example")
+                    .theme(&theme)
+                    .frame(
+                        egui::Frame::new()
+                            .fill(PEARL_FILL)
+                            .corner_radius(24)
+                            .inner_margin(16),
+                    )
+                    .show(ui.ctx(), &mut open, |ui| {
+                        calls.set(calls.get() + 1);
+                        ui.set_width(320.0);
+                        ui.label("Pearl content");
+                    });
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(0.0, false);
+    render(0.05, true);
+    let settled = render(1.0, true);
+    let settled_width = output_card_width(&settled, screen).expect("settled Pearl card");
+    let settled_text = output_text_size(&settled, "Pearl content").expect("settled label");
+    let opened_calls = calls.get();
+    assert!(opened_calls > 0);
+
+    render(1.02, false);
+    let closing = render(1.12, false);
+    assert_eq!(
+        calls.get(),
+        opened_calls,
+        "the Pearl exit replays the snapshot instead of running content"
+    );
+    let closing_width = output_card_width(&closing, screen).expect("outgoing Pearl card");
+    assert!(
+        closing_width < settled_width * 0.86,
+        "closing={closing_width}, settled={settled_width}"
+    );
+    assert!(
+        closing_width > settled_width * 0.25,
+        "the outgoing card is still visible while it shrinks"
+    );
+    let closing_text = output_text_size(&closing, "Pearl content").expect("outgoing label");
+    assert!(
+        closing_text.x < settled_text.x * 0.9,
+        "the outgoing content scales down with the surface"
+    );
+    let gone = render(2.0, false);
+    assert!(
+        output_card_width(&gone, screen).is_none(),
+        "the Pearl card is removed after the close settles"
+    );
+    assert!(output_text_size(&gone, "Pearl content").is_none());
+}
+
+#[test]
+fn pearl_dialog_reduced_motion_settles_immediately() {
+    let ctx = egui::Context::default();
+    let mut theme = temivu::Theme::light();
+    theme.motion.reduced_motion = true;
+    theme.apply(&ctx);
+    ctx.all_styles_mut(|style| style.animation_time = 0.2);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 500.0));
+    let render = |time, mut open: bool| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                Dialog::new(egui::Id::unique("pearl-reduced"), "Example")
+                    .theme(&theme)
+                    .frame(
+                        egui::Frame::new()
+                            .fill(PEARL_FILL)
+                            .corner_radius(24)
+                            .inner_margin(16),
+                    )
+                    .show(ui.ctx(), &mut open, |ui| {
+                        ui.set_width(320.0);
+                        ui.label("Pearl content");
+                    });
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(0.0, false);
+    render(0.05, true);
+    let immediate = render(0.06, true);
+    let width = output_card_width(&immediate, screen).expect("reduced-motion Pearl card");
+    assert!(
+        width > 330.0,
+        "reduced motion skips the Pearl scale, width={width}"
+    );
+    let text = output_text_size(&immediate, "Pearl content").expect("reduced-motion label");
+    assert!(text.x > 50.0, "reduced motion skips the content scale");
+}

@@ -789,3 +789,156 @@ fn wide_popup_uses_the_current_click_and_retains_the_contact_on_external_close()
     assert_eq!(sample(0.15, Some(0.85), true), left_to_right);
     assert_eq!(sample(0.85, Some(0.15), true), right_to_left);
 }
+
+#[test]
+fn pearl_and_tide_presets_leave_bloom_and_droplet_unchanged() {
+    assert_eq!(SurfaceTransition::default(), SurfaceTransition::Droplet);
+    assert_eq!(
+        LiquidStyle::default().transition,
+        SurfaceTransition::Droplet
+    );
+    assert_eq!(
+        LiquidStyle::droplet().transition,
+        SurfaceTransition::Droplet
+    );
+    assert_eq!(LiquidStyle::bloom().transition, SurfaceTransition::Bloom);
+    assert_eq!(LiquidStyle::bloom().duration, 0.32);
+    assert_eq!(LiquidStyle::bloom().damping, 0.82);
+    assert_eq!(LiquidStyle::droplet().duration, 0.34);
+    assert_eq!(LiquidStyle::droplet().damping, 0.77);
+
+    let pearl = LiquidStyle::pearl();
+    assert_eq!(pearl.transition, SurfaceTransition::Pearl);
+    assert!(pearl.enabled);
+    assert!(
+        (0.25..=0.35).contains(&pearl.duration),
+        "Pearl response={}",
+        pearl.duration
+    );
+    assert!(
+        (0.6..0.85).contains(&pearl.damping),
+        "Pearl needs a slight spring overshoot, damping={}",
+        pearl.damping
+    );
+
+    let tide = LiquidStyle::tide();
+    assert_eq!(tide.transition, SurfaceTransition::Bloom);
+    assert!(tide.enabled);
+    assert!(
+        (0.30..=0.38).contains(&tide.duration),
+        "Tide response={}",
+        tide.duration
+    );
+    assert!(
+        (tide.damping - 0.82).abs() < 0.001,
+        "Tide damping={}",
+        tide.damping
+    );
+}
+
+#[test]
+fn pearl_progress_overshoots_slightly_and_reverses_cleanly() {
+    let ctx = egui::Context::default();
+    let theme = Theme::light();
+    theme.apply(&ctx);
+    ctx.all_styles_mut(|style| style.animation_time = 0.2);
+    let style = LiquidStyle::pearl();
+    let id = egui::Id::unique("pearl-progress");
+    let amount = |time: f64, open: bool| {
+        let mut value = 0.0;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            },
+            |ui| {
+                value = style.progress(ui.ctx(), id, open, &theme);
+            },
+        );
+        output.textures_delta.clear();
+        value
+    };
+    amount(0.0, false);
+    amount(0.05, true);
+    let early = amount(0.14, true);
+    assert!(early > 0.2 && early < 0.85, "early progress={early}");
+    let mut peak = early;
+    for frame in 9..=40 {
+        peak = peak.max(amount(f64::from(frame) / 60.0, true));
+    }
+    let settled = amount(1.5, true);
+    assert!((settled - 1.0).abs() < 0.001, "settled={settled}");
+    assert!(peak > 1.0, "Pearl should overshoot slightly, peak={peak}");
+    assert!(peak <= 1.06, "the overshoot stays slight, peak={peak}");
+    amount(1.55, false);
+    let closing = amount(1.65, false);
+    assert!((0.0..1.0).contains(&closing), "closing progress={closing}");
+    let closed = amount(3.0, false);
+    assert!(closed < 0.001, "closed progress={closed}");
+}
+
+#[test]
+fn pearl_surface_scales_corners_and_fades_around_the_target_center() {
+    use egui::{Color32, Frame, Rect, Shape, pos2, vec2};
+
+    let ctx = egui::Context::default();
+    let fill = Color32::from_rgb(240, 232, 214);
+    let target = Rect::from_min_size(pos2(110.0, 90.0), vec2(300.0, 200.0));
+    let source = Rect::from_min_size(pos2(130.0, 60.0), vec2(80.0, 30.0));
+    let frame = Frame::new().fill(fill).corner_radius(24);
+    let render = |amount: f32| {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            paint_surface(
+                ui.painter(),
+                source,
+                target,
+                amount,
+                frame,
+                LiquidStyle::pearl(),
+            );
+        });
+        output.textures_delta.clear();
+        output
+    };
+    let card = |output: &egui::FullOutput| {
+        output
+            .shapes
+            .iter()
+            .find_map(|entry| match &entry.shape {
+                // The fade passes through gamma space, so the fill's bytes are
+                // not identical at intermediate alpha. The card is the only
+                // shape centered on the target.
+                Shape::Rect(shape)
+                    if shape.rect.center().distance(target.center()) < 0.01
+                        && shape.fill.a() > 0 =>
+                {
+                    Some(shape.clone())
+                }
+                _ => None,
+            })
+            .expect("Pearl card")
+    };
+    let settled = card(&render(1.0));
+    assert_eq!(settled.rect, target);
+    let mid = card(&render(0.5));
+    assert!(mid.rect.width() < settled.rect.width() * 0.8);
+    assert!(mid.rect.width() > settled.rect.width() * 0.5);
+    assert!(
+        mid.rect.center().distance(target.center()) < 0.01,
+        "Pearl scales from the target center"
+    );
+    let width_ratio = mid.rect.width() / settled.rect.width();
+    let radius_ratio = f32::from(mid.corner_radius.nw) / f32::from(settled.corner_radius.nw);
+    assert!(
+        (width_ratio - radius_ratio).abs() < 0.04,
+        "corner radius scales with the surface: width={width_ratio}, radius={radius_ratio}"
+    );
+    assert!(mid.corner_radius.nw < settled.corner_radius.nw);
+    let early = card(&render(0.08));
+    assert!(early.rect.width() < settled.rect.width() * 0.4);
+    assert!(
+        early.fill.a() < 120,
+        "the Pearl surface fades in, alpha={}",
+        early.fill.a()
+    );
+}

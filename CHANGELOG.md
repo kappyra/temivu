@@ -7,8 +7,26 @@ is experimental until 1.0; APIs may change between releases.
 
 - Restored the four glass materials — Frost, Clear Frost, Soft Prism and Prism —
   with their original live backdrop optics, tint and rim treatments. The Glass
-  studio compares all four over a contrast chart or photograph and keeps the
+  studio compares all five over a contrast chart or photograph and keeps the
   interactive Glass buttons.
+- Added adaptive **Opal** glass: its live shader tints the lens from the
+  backdrop's lightness and color (light pearl, dark indigo, harmonized accent
+  on color). Dark-theme rim and stroke contrast now keep the glass edge readable
+  on black backgrounds while light-theme edges are unchanged.
+- Glass reveals are clear from the first frame: with a live renderer the glass
+  callback is active immediately and the frame fill starts transparent instead
+  of flashing an opaque card. The opaque fallback remains when no renderer is
+  installed.
+- Added the **Pearl** reveal for centered dialogs (spring scale from center,
+  fading content and surface, source-anchored dialogs keep Droplet) and the
+  **Tide** bottom-sheet presentation preset.
+- Added the reusable **Buoyant** floating effect API for arbitrary widgets:
+  glass/elevated surface, shadow, optional Vesper light and a subtle spring
+  lift on hover or press. Existing widgets are unchanged.
+- Added the reusable **Veil** edge-blur API for top and bottom bands, with
+  transparent glass callbacks when a renderer is available, a gradient fallback
+  otherwise, and an overlay layer that keeps working above open menus and
+  sheets.
 
 ## [0.1.9] - 2026-11-24
 

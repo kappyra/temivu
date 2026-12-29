@@ -909,10 +909,12 @@ fn showcase_glass_is_optional_and_yields_to_high_contrast() {
     harness.get_by_label("Soft Prism optical glass");
     harness.get_by_label("Move backdrop");
     harness.get_by_label("Prism optical glass");
+    harness.get_by_label("Opal adaptive glass");
     harness.get_by_label("Frost tint");
     harness.get_by_label("Clear Frost tint");
     harness.get_by_label("Soft Prism tint");
     harness.get_by_label("Prism tint");
+    harness.get_by_label("Opal tint");
     harness.get_by_label("Menu glass sample").click();
     harness.run_steps(3);
     assert_eq!(
@@ -921,6 +923,20 @@ fn showcase_glass_is_optional_and_yields_to_high_contrast() {
             .accesskit_node()
             .is_selected(),
         Some(true)
+    );
+
+    harness.get_by_label("Opal").click();
+    harness.run_steps(3);
+    assert!(
+        harness
+            .get_by_label("Opal")
+            .accesskit_node()
+            .is_selected()
+            .unwrap_or(false)
+    );
+    assert_eq!(
+        temivu::Glass::context(&harness.ctx),
+        Some(temivu::Glass::opal())
     );
 
     harness.get_by_label("Clear Frost").click();
@@ -954,6 +970,26 @@ fn showcase_glass_is_optional_and_yields_to_high_contrast() {
     harness.get_by_label("Glass surfaces").click();
     harness.run_steps(3);
     assert!(temivu::Glass::context(&harness.ctx).is_none());
+}
+
+#[test]
+fn showcase_buoyant_and_veil_controls_work() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 4200.0))
+        .build_ui_state(
+            |ui, app: &mut showcase::Showcase| {
+                let mut frame = eframe::Frame::_new_kittest();
+                app.ui(ui, &mut frame);
+            },
+            showcase::Showcase::default(),
+        );
+    harness.run_steps(3);
+    navigate(&mut harness, "Overlays");
+    harness.get_by_label("Floating action").click();
+    harness.run_steps(3);
+    harness.get_by_label("Floating action clicks: 1");
+    harness.get_by_label("Veil row 0");
+    harness.get_by_label("The top and bottom bands blur the rows beneath them.");
 }
 
 #[test]

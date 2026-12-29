@@ -30,15 +30,15 @@ use egui::Id;
 use temivu::tooltip::tooltip;
 use temivu::{
     AccordionItem, AccordionState, AdaptiveGrid, Alert, Autocomplete, AutocompleteOption, Avatar,
-    Badge, BadgeStyle, BadgeVariant, Button, ButtonVariant, Calendar, CalendarState, Checkbox,
-    CircularProgress, Date, DateField, DateFieldState, DateTime, DateTimePicker,
+    Badge, BadgeStyle, BadgeVariant, Buoyant, Button, ButtonVariant, Calendar, CalendarState,
+    Checkbox, CircularProgress, Date, DateField, DateFieldState, DateTime, DateTimePicker,
     DateTimePickerState, Dialog, FloatingNavigation, Item, ItemVariant, LayoutConstraints,
     LineCalendar, LineCalendarState, MenuPresentation, MultiSelect, NavigationItem, NavigationMenu,
     OtpField, PaginationState, Picker, PickerItem, Popover, PopoverMenu, Progress, Radio,
     RangeSlider, Resizable, ResizableAxis, Scaffold, Select, SelectGroup, SelectMenuTile,
     SelectOption, SelectTile, SelectTileGroup, Sheet, Sidebar, SidebarGroup, SidebarItem,
     SidebarState, Slider, Switch, Tabs, TextField, Theme, Tile, Time, TimeField, TimeFieldState,
-    TimePicker, Toast, ToastEntry, ToastState, ToastVariant, ToasterState, context_menu,
+    TimePicker, Toast, ToastEntry, ToastState, ToastVariant, ToasterState, Veil, context_menu,
 };
 
 /// The constant date used by the calendar, line-calendar and date-field demos.
@@ -186,6 +186,8 @@ struct DemoState {
     dialog_open: bool,
     dialog_from_center: bool,
     dialog_result: Option<&'static str>,
+    buoyant_clicks: usize,
+    buoyant_query: String,
     overlay_action: Option<&'static str>,
     draft_filter: bool,
     applied_filter: bool,
@@ -251,6 +253,8 @@ impl Default for DemoState {
             dialog_open: false,
             dialog_from_center: false,
             dialog_result: None,
+            buoyant_clicks: 0,
+            buoyant_query: String::new(),
             overlay_action: None,
             draft_filter: false,
             applied_filter: false,
@@ -981,6 +985,8 @@ fn overlays(state: &mut DemoState, ui: &mut egui::Ui, theme: &Theme) {
     studio_pair(state, ui, theme, overlay_actions, overlay_notifications);
     overlay_droplet_group(state, ui, theme);
     show_toast_stack(state, ui, theme);
+    ui.add_space(14.0);
+    studio_pair(state, ui, theme, overlay_buoyant, overlay_veil);
 }
 
 fn overlay_droplet_group(state: &mut DemoState, ui: &mut egui::Ui, theme: &Theme) {
@@ -1183,15 +1189,113 @@ fn overlay_sheet(state: &mut DemoState, ui: &mut egui::Ui, theme: &Theme) {
             Sheet::new(Id::unique("demo-sheet"), "Filters", theme)
                 .description("Choose which items are shown in the collection.")
                 .show(ui.ctx(), &mut state.sheet_open, |ui| {
-                    Switch::new(&mut state.draft_filter, theme)
-                        .label("Only available items")
-                        .show(ui);
+                    egui::Frame::new()
+                        .fill(theme.card)
+                        .stroke(egui::Stroke::new(1.0, theme.border))
+                        .corner_radius(22)
+                        .inner_margin(16)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                Avatar::new(theme)
+                                    .label("Collection")
+                                    .fallback("F")
+                                    .colors(theme.secondary, theme.foreground)
+                                    .show(ui);
+                                ui.vertical(|ui| {
+                                    ui.label(egui::RichText::new("Collection view").strong());
+                                    ui.label(
+                                        egui::RichText::new("Filters apply to this list")
+                                            .size(12.0)
+                                            .color(theme.muted_foreground),
+                                    );
+                                });
+                            });
+                            ui.add_space(12.0);
+                            Switch::new(&mut state.draft_filter, theme)
+                                .label("Only available items")
+                                .show(ui);
+                        });
                     ui.add_space(12.0);
                     if Button::new("Apply", theme).show(ui).clicked() {
                         state.applied_filter = state.draft_filter;
                         ui.close();
                     }
                 });
+        },
+    );
+}
+
+fn overlay_buoyant(state: &mut DemoState, ui: &mut egui::Ui, theme: &Theme) {
+    studio_panel(
+        ui,
+        theme,
+        "Buoyant surfaces",
+        "Floating glass around ordinary controls, with a subtle lift on hover or press.",
+        |ui| {
+            let width = ui.available_width().clamp(1.0, 360.0);
+            Buoyant::new(Id::unique("demo-buoyant-search"), theme)
+                .pill()
+                .padding(egui::Margin::symmetric(16, 6))
+                .show(ui, |ui| {
+                    ui.set_width((width - 36.0).max(1.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.buoyant_query)
+                            .hint_text("Search notes"),
+                    );
+                });
+            ui.add_space(12.0);
+            ui.horizontal_wrapped(|ui| {
+                Buoyant::new(Id::unique("demo-buoyant-action"), theme)
+                    .pill()
+                    .padding(egui::Margin::symmetric(14, 4))
+                    .show(ui, |ui| {
+                        if Button::new("Floating action", theme)
+                            .variant(ButtonVariant::Ghost)
+                            .show(ui)
+                            .clicked()
+                        {
+                            state.buoyant_clicks += 1;
+                        }
+                    });
+            });
+            ui.label(
+                egui::RichText::new(format!("Floating action clicks: {}", state.buoyant_clicks))
+                    .size(12.0)
+                    .color(theme.muted_foreground),
+            );
+        },
+    );
+}
+
+fn overlay_veil(_state: &mut DemoState, ui: &mut egui::Ui, theme: &Theme) {
+    studio_panel(
+        ui,
+        theme,
+        "Edge veil",
+        "A top and bottom blur over scrolling content that keeps working above open menus.",
+        |ui| {
+            let width = ui.available_width().clamp(1.0, 360.0);
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 180.0), egui::Sense::hover());
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            egui::ScrollArea::vertical()
+                .id_salt("demo-veil-scroll")
+                .auto_shrink([false, false])
+                .show(&mut child, |ui| {
+                    for index in 0..16 {
+                        ui.label(format!("Veil row {index}"));
+                        ui.add_space(4.0);
+                    }
+                });
+            Veil::new(theme).rect(rect).top(44.0).bottom(44.0).paint(ui);
+            ui.label(
+                egui::RichText::new("The top and bottom bands blur the rows beneath them.")
+                    .size(12.0)
+                    .color(theme.muted_foreground),
+            );
         },
     );
 }

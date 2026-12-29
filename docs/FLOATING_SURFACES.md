@@ -49,6 +49,12 @@ and `Vesper::paint_on` directly. For a source-connected overlay use `Popover`
 or `Dialog` with a custom frame, or paint the same geometry with
 [`DropletAnchor`](LIQUID_MOTION.md).
 
+For the recurring "floating pill or card around arbitrary content" case use
+[`Buoyant`](BUOYANT.md): it packages the glass, shadow, rim, optional lighting
+and a subtle hover/press lift without changing the wrapped widget. For clear
+content under top and bottom bars use [`Veil`](VEIL.md), which can blur the
+viewport edges above menus and sheets when a live glass renderer is installed.
+
 ## Adaptivity and reference notes
 
 - Phone layout uses the safe content rectangle and retains a margin between

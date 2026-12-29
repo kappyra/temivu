@@ -7,6 +7,7 @@ uniform vec4 u_texels;
 uniform vec4 u_detail_texels;
 uniform vec4 u_effect; // lens displacement, bevel depth, polish, saturation
 uniform vec2 u_layer; // strength and points per pixel
+uniform vec4 u_opal; // adaptive tint amount, tint strength, reserved, reserved
 out vec4 pixel;
 
 vec3 scene_at(sampler2D source, vec2 texel, vec4 extent) {
@@ -78,6 +79,25 @@ void main() {
     }
     float luma = dot(scene, vec3(0.2126, 0.7152, 0.0722));
     vec3 color = clamp(mix(vec3(luma), scene, u_effect.w), 0.0, 1.0);
+    if (u_opal.x > 0.0) {
+        // Opal adapts its tint to the filtered backdrop: soft lavender and
+        // champagne over light scenes, deep indigo over dark scenes, and a
+        // pastel complement over colored scenes so the glass harmonizes with
+        // whatever is behind it.
+        vec3 chroma = scene - vec3(luma);
+        float colorfulness = clamp(length(chroma) * 2.2, 0.0, 1.0);
+        float warmth = clamp((scene.r - scene.b) * 2.4, 0.0, 1.0);
+        vec3 indigo = vec3(0.11, 0.17, 0.46);
+        vec3 lavender = vec3(0.84, 0.80, 0.99);
+        vec3 champagne = vec3(0.98, 0.90, 0.78);
+        vec3 light = mix(lavender, champagne, 0.28 + 0.72 * warmth);
+        vec3 neutral = mix(indigo, light, smoothstep(0.06, 0.66, luma));
+        vec3 complement = clamp(vec3(luma) - chroma * 0.9, 0.0, 1.0);
+        vec3 tint = mix(neutral, complement, 0.62 * colorfulness);
+        float amount = clamp(0.32 + 0.66 * u_opal.y, 0.0, 0.88);
+        amount *= mix(1.0, 0.82, colorfulness);
+        color = mix(color, tint, u_opal.x * amount);
+    }
     color = mix(color * (1.0 - shade), vec3(1.0), specular);
     float alpha = mask * u_layer.x;
     pixel = vec4(color * alpha, alpha);
