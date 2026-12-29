@@ -80,23 +80,38 @@ void main() {
     float luma = dot(scene, vec3(0.2126, 0.7152, 0.0722));
     vec3 color = clamp(mix(vec3(luma), scene, u_effect.w), 0.0, 1.0);
     if (u_opal.x > 0.0) {
-        // Opal adapts its tint to the filtered backdrop: soft lavender and
-        // champagne over light scenes, deep indigo over dark scenes, and a
-        // pastel complement over colored scenes so the glass harmonizes with
-        // whatever is behind it.
-        vec3 chroma = scene - vec3(luma);
-        float colorfulness = clamp(length(chroma) * 2.2, 0.0, 1.0);
-        float warmth = clamp((scene.r - scene.b) * 2.4, 0.0, 1.0);
-        vec3 indigo = vec3(0.11, 0.17, 0.46);
-        vec3 lavender = vec3(0.84, 0.80, 0.99);
-        vec3 champagne = vec3(0.98, 0.90, 0.78);
-        vec3 light = mix(lavender, champagne, 0.28 + 0.72 * warmth);
-        vec3 neutral = mix(indigo, light, smoothstep(0.06, 0.66, luma));
-        vec3 complement = clamp(vec3(luma) - chroma * 0.9, 0.0, 1.0);
-        vec3 tint = mix(neutral, complement, 0.62 * colorfulness);
-        float amount = clamp(0.32 + 0.66 * u_opal.y, 0.0, 0.88);
-        amount *= mix(1.0, 0.82, colorfulness);
-        color = mix(color, tint, u_opal.x * amount);
+        // Opal is clear adaptive glass: it takes its color from the filtered
+        // backdrop instead of a fixed palette. Light scenes lift to a cool
+        // pearl, dark scenes deepen to a translucent navy, and colored scenes
+        // keep and enrich their own hue with a gentle shift toward that same
+        // ambient.
+        float tint = u_opal.y;
+        float intensity = 0.86 + 0.14 * tint;
+        vec3 chroma = color - vec3(luma);
+        float color_depth = smoothstep(0.015, 0.085, length(chroma));
+
+        vec3 pearl = vec3(0.962, 0.974, 0.990);
+        vec3 navy = vec3(0.055, 0.105, 0.235);
+        float pearl_luma = dot(pearl, vec3(0.2126, 0.7152, 0.0722));
+        vec3 pearl_cast = pearl - vec3(pearl_luma);
+        float to_pearl = smoothstep(0.52, 0.80, luma);
+        float to_navy = 1.0 - smoothstep(0.06, 0.42, luma);
+
+        // Neutral backdrops: cool pearl when light, deep navy when dark.
+        vec3 neutral = color;
+        neutral = mix(neutral, pearl, 0.98 * to_pearl);
+        neutral = mix(neutral, navy, 0.90 * to_navy);
+
+        // Colored backdrops: keep the hue, enrich chroma, and glaze with the
+        // pearl ambient on light scenes without replacing the color.
+        vec3 colored = vec3(luma) + chroma * (1.15 + 0.25 * tint);
+        colored = vec3(mix(luma, pearl_luma, 0.92 * to_pearl))
+            + (colored - vec3(luma)) * (1.0 - 0.25 * to_pearl)
+            + pearl_cast * (0.60 * to_pearl);
+        colored = mix(colored, navy, 0.34 * to_navy);
+
+        vec3 adapted = mix(neutral, colored, color_depth);
+        color = clamp(mix(color, adapted, u_opal.x * intensity), 0.0, 1.0);
     }
     color = mix(color * (1.0 - shade), vec3(1.0), specular);
     float alpha = mask * u_layer.x;

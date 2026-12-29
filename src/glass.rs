@@ -24,10 +24,10 @@ pub enum GlassMode {
     /// Optical glass with a clearer core and a refracting bevel.
     #[default]
     Prism,
-    /// Adaptive opalescent glass. Live renderers tint the lens from the
-    /// blurred backdrop: pale lavender or champagne over light scenes, deep
-    /// indigo over dark scenes, and a soft complementary hue over colored
-    /// ones.
+    /// Adaptive opalescent glass. Live renderers take the tint from the
+    /// blurred backdrop: light scenes lift to a cool pearl, dark scenes deepen
+    /// to a translucent navy, and colored scenes keep and enrich their own
+    /// hue.
     Opal,
 }
 
@@ -149,9 +149,11 @@ impl Glass {
         Self::new(0.28).mode(GlassMode::SoftPrism)
     }
 
-    /// Adaptive opalescent glass that harmonizes its tint with the live
-    /// backdrop. Without a live renderer it falls back to a static lavender
-    /// surface on a light theme and deep indigo on a dark theme.
+    /// Adaptive opalescent glass that takes its tint from the live backdrop:
+    /// cool pearl over light scenes, deep navy over dark ones, and an
+    /// enriched version of a colored backdrop's own hue. Without a live
+    /// renderer it falls back to a static cool-pearl surface on a light theme
+    /// and deep navy on a dark theme.
     pub fn opal() -> Self {
         Self::new(0.2).mode(GlassMode::Opal)
     }
@@ -456,22 +458,30 @@ impl Glass {
             (GlassMode::Frost, true) => 0.16,
             (GlassMode::SoftPrism, true) => 0.28,
             (GlassMode::Prism, true) => 0.20,
-            // The adaptive shader supplies Opal's color; keep the base fill
-            // light so the backdrop-driven tint stays visible.
-            (GlassMode::Opal, true) => 0.04,
+            // Opal's live frame fill is computed quadratically below.
+            (GlassMode::Opal, true) => 0.0,
             (GlassMode::Frost | GlassMode::SoftPrism, false) => 0.91,
             (GlassMode::Prism, false) => 0.85,
             (GlassMode::Opal, false) => 0.86,
         };
-        let opacity = egui::lerp(minimum..=1.0, self.tint);
+        let opacity = if self.mode == GlassMode::Opal && has_backdrop {
+            // Clear adaptive glass: the shader owns the tint, so the frame
+            // fill stays nearly invisible and only builds toward opaque as
+            // the tint strength rises. This keeps colored backdrops clear
+            // instead of washing them out with a fixed surface color.
+            self.tint * self.tint
+        } else {
+            egui::lerp(minimum..=1.0, self.tint)
+        };
         let [r, g, b] = if self.mode == GlassMode::Opal {
-            // Blend the base material toward the static opal palette. The
-            // live shader refines it from the actual backdrop; this keeps the
-            // fallback and high-tint surfaces visibly opalescent.
+            // Blend the base material toward the static opal ambient: cool
+            // pearl on light themes, deep navy on dark themes. The live shader
+            // refines it from the actual backdrop; this keeps the fallback and
+            // high-tint surfaces coherent.
             let palette = if theme.dark {
-                [36.0, 49.0, 112.0]
+                [16.0, 30.0, 62.0]
             } else {
-                [227.0, 219.0, 252.0]
+                [238.0, 243.0, 249.0]
             };
             let blend = if has_backdrop { 0.42 } else { 0.70 };
             [
@@ -734,7 +744,13 @@ impl GlassTransition {
         t * t * (3.0 - 2.0 * t)
     }
 
-    pub fn with_backdrop(&self, shape: Shape, rect: Rect, corners: CornerRadiusF32) -> Shape {
+    pub fn with_backdrop(
+        &self,
+        theme: &Theme,
+        shape: Shape,
+        rect: Rect,
+        corners: CornerRadiusF32,
+    ) -> Shape {
         if let Some((glass, renderer)) = &self.live {
             // Blend the surface tint over fully filtered pixels. Fading the
             // callback itself would mix raw text back into the glass.
@@ -746,7 +762,14 @@ impl GlassTransition {
                 GlassProfile::Floating,
             );
             if !matches!(backdrop, Shape::Noop) {
-                return Shape::Vec(vec![backdrop, shape]);
+                let mut parts = vec![backdrop, shape];
+                if theme.dark {
+                    let rim = glass.rim(theme, rect, corners, 0.8);
+                    if !matches!(rim, Shape::Noop) {
+                        parts.push(rim);
+                    }
+                }
+                return Shape::Vec(parts);
             }
         }
         shape

@@ -533,7 +533,7 @@ fn toast_surface(
         true,
     );
     (
-        glass.with_backdrop(surface, rect, corners),
+        glass.with_backdrop(theme, surface, rect, corners),
         glass.region(rect, corners),
     )
 }

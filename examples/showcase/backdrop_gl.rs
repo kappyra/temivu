@@ -866,20 +866,26 @@ mod tests {
     }
 
     #[test]
-    fn opal_shader_adapts_tint_to_backdrop_lightness_and_color() {
+    fn opal_shader_is_clear_adaptive_glass_without_a_fixed_palette() {
         let shader = super::FRAGMENT;
         assert!(shader.contains("uniform vec4 u_opal;"));
-        // Light scenes use the lavender/champagne range, dark scenes use
-        // indigo, and colored scenes blend toward their complement.
+        // Light scenes lift to pearl, dark scenes deepen to navy, and colored
+        // scenes keep and enrich their own chroma instead of a fixed palette.
         for expected in [
-            "lavender",
-            "champagne",
-            "indigo",
+            "pearl",
+            "navy",
             "chroma",
-            "complement",
-            "smoothstep(0.06, 0.66, luma)",
+            "color_depth",
+            "to_pearl",
+            "to_navy",
         ] {
             assert!(shader.contains(expected), "shader is missing {expected}");
+        }
+        for removed in ["lavender", "champagne", "indigo", "complement"] {
+            assert!(
+                !shader.contains(removed),
+                "fixed-palette term {removed} should be gone from Opal"
+            );
         }
     }
 }

@@ -511,10 +511,11 @@ fn opal_is_an_adaptive_live_material() {
     assert_eq!(region.mode, GlassMode::Opal);
     assert_eq!(region.tint, 0.2);
     assert_eq!(region.tuning, GlassTuning::default());
-    // The base fill stays light so the shader's adaptive tint remains visible.
+    // Clear adaptive glass: the shader owns the tint, so the base fill is
+    // almost invisible instead of washing colored backdrops out.
     assert!(
-        opal.fill.a() < 90,
-        "Opal live fill should be light, got alpha {}",
+        opal.fill.a() <= 16,
+        "Opal live fill should be nearly transparent, got alpha {}",
         opal.fill.a()
     );
 
@@ -525,9 +526,29 @@ fn opal_is_an_adaptive_live_material() {
         rect,
         frame,
     );
-    let explicit = explicit.region.expect("explicit Opal mode");
-    assert_eq!(explicit.mode, GlassMode::Opal);
-    assert_eq!(explicit.tint, 0.35);
+    let explicit_region = explicit.region.expect("explicit Opal mode");
+    assert_eq!(explicit_region.mode, GlassMode::Opal);
+    assert_eq!(explicit_region.tint, 0.35);
+    assert!(
+        explicit.fill.a() > opal.fill.a(),
+        "higher Opal tint should build more frame fill: {} vs {}",
+        explicit.fill.a(),
+        opal.fill.a()
+    );
+
+    let clear = paint_glass(
+        &ctx,
+        &theme,
+        Glass::new(0.0).mode(GlassMode::Opal),
+        rect,
+        frame,
+    );
+    assert!(clear.region.is_some(), "Opal stays live at zero tint");
+    assert_eq!(
+        clear.fill.a(),
+        0,
+        "zero-tint Opal should add no frame fill at all"
+    );
 
     let prism = paint_glass(&ctx, &theme, Glass::prism(), rect, frame);
     assert!(
@@ -539,7 +560,7 @@ fn opal_is_an_adaptive_live_material() {
 }
 
 #[test]
-fn opal_fallback_tints_light_and_dark_surfaces() {
+fn opal_fallback_is_cool_pearl_when_light_and_navy_when_dark() {
     let ctx = Context::default();
     let rect = Rect::from_min_size(pos2(24.0, 24.0), vec2(200.0, 80.0));
     let render = |theme: &Theme, card: Color32| {
@@ -557,18 +578,23 @@ fn opal_fallback_tints_light_and_dark_surfaces() {
     assert!(light.region.is_none(), "the fallback has no live backdrop");
     assert!(dark.region.is_none(), "the fallback has no live backdrop");
 
-    let [light_r, _, light_b, light_a] = light.fill.to_srgba_unmultiplied();
-    let [dark_r, _, dark_b, dark_a] = dark.fill.to_srgba_unmultiplied();
+    let [light_r, light_g, light_b, light_a] = light.fill.to_srgba_unmultiplied();
+    let [dark_r, dark_g, dark_b, dark_a] = dark.fill.to_srgba_unmultiplied();
     assert!(light_a > 200, "light fallback stays opaque: {light_a}");
     assert!(dark_a > 200, "dark fallback stays opaque: {dark_a}");
     assert!(
-        light_b > light_r,
-        "light fallback should be opalescent lavender, got {:?}",
+        light_r >= 235 && light_g >= light_r && light_b >= light_g,
+        "light fallback should be a cool near-white pearl, got {:?}",
         light.fill
     );
     assert!(
-        dark_b > dark_r + 30,
-        "dark fallback should be deep indigo, got {:?}",
+        light_b - light_r <= 16,
+        "light fallback should not read as a purple/lavender tint, got {:?}",
+        light.fill
+    );
+    assert!(
+        dark_r < 48 && dark_b > dark_g && dark_g > dark_r && dark_b >= dark_r + 24,
+        "dark fallback should be deep navy, got {:?}",
         dark.fill
     );
     let luma = |fill: Color32| {

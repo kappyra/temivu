@@ -651,7 +651,7 @@ pub(crate) fn popup<R>(
             motion.transition,
             matched,
         );
-        glass.with_backdrop(shape, rect, corners)
+        glass.with_backdrop(theme, shape, rect, corners)
     };
     let content_pose = |target| {
         if motion.transition == SurfaceTransition::Droplet {
@@ -1637,7 +1637,7 @@ impl OverlayPass {
                 (transform.mul_rect(rect), corners * transform.scaling)
             }
         };
-        glass.with_backdrop(shape, bounds, corners)
+        glass.with_backdrop(theme, shape, bounds, corners)
     }
 
     pub fn start(&self, ctx: &egui::Context) -> egui::layers::ShapeIdx {

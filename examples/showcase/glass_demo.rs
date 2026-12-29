@@ -6,20 +6,20 @@ use temivu::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Preset {
+    Opal,
     Frost,
     ClearFrost,
     SoftPrism,
     Prism,
-    Opal,
 }
 
 impl Preset {
     const ALL: [Self; 5] = [
+        Self::Opal,
         Self::Frost,
         Self::ClearFrost,
         Self::SoftPrism,
         Self::Prism,
-        Self::Opal,
     ];
 
     fn label(self) -> &'static str {
@@ -155,6 +155,11 @@ impl Default for GlassDemo {
 }
 
 impl GlassDemo {
+    /// Select the adaptive Opal material for the live preview.
+    pub fn select_opal(&mut self) {
+        self.preset = Preset::Opal;
+    }
+
     fn material(&self, preset: Preset) -> Glass {
         preset
             .material()

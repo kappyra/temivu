@@ -10,8 +10,9 @@ is experimental until 1.0; APIs may change between releases.
   studio compares all five over a contrast chart or photograph and keeps the
   interactive Glass buttons.
 - Added adaptive **Opal** glass: its live shader tints the lens from the
-  backdrop's lightness and color (light pearl, dark indigo, harmonized accent
-  on color). Dark-theme rim and stroke contrast now keep the glass edge readable
+  backdrop's lightness and color (cool pearl over light, deep navy over dark,
+  the backdrop's own hue enriched over color). Dark-theme rim and stroke
+  contrast now keep the glass edge readable
   on black backgrounds while light-theme edges are unchanged.
 - Glass reveals are clear from the first frame: with a live renderer the glass
   callback is active immediately and the frame fill starts transparent instead

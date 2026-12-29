@@ -2309,9 +2309,11 @@ fn main() -> eframe::Result {
     let overlays = preview_dialog || arguments.iter().any(|argument| argument == "--overlays");
     let data = arguments.iter().any(|argument| argument == "--data");
     let dark = arguments.iter().any(|argument| argument == "--dark");
-    let glass_studio = arguments
-        .iter()
-        .any(|argument| argument == "--glass-studio");
+    let opal = arguments.iter().any(|argument| argument == "--opal");
+    let glass_studio = opal
+        || arguments
+            .iter()
+            .any(|argument| argument == "--glass-studio");
     let glass_enabled = glass_studio || arguments.iter().any(|argument| argument == "--glass");
     let light_enabled = arguments.iter().any(|argument| argument == "--light");
     let menu_open = arguments.iter().any(|argument| argument == "--menu");
@@ -2346,6 +2348,9 @@ fn main() -> eframe::Result {
             let mut glass = glass_demo::GlassDemo::default();
             glass.enabled = glass_enabled;
             glass.reveal_studio = glass_studio;
+            if opal {
+                glass.select_opal();
+            }
             let mut lighting = lighting_demo::LightingDemo::default();
             if light_enabled {
                 lighting.enable_surfaces();

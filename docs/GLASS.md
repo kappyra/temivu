@@ -15,22 +15,23 @@ a sample to move its lens, or focus it and use the arrow keys.
 - **Prism** keeps the clearer center and stronger refraction. Both prism
   presets add a thin, directional reflection over a shaded inner edge. The
   sharp and diffuse samples come from the same frame. [iOS lensing](https://developer.apple.com/videos/play/wwdc2025/219/?time=89) · [iOS 27 material refinements](https://developer.apple.com/videos/play/wwdc2026/102/?time=1363)
-- **Opal** is adaptive opalescent glass. Its lens samples the blurred backdrop:
-  a light backdrop becomes a soft lavender/champagne pearl, a dark backdrop
-  deepens into indigo, and a colored backdrop picks a harmonized complementary
-  tint. Without a live renderer it falls back to a static light-pearl or
-  deep-indigo surface. The adaptation happens in the live shader, so it changes
-  immediately as content moves behind the surface.
+- **Opal** is clear adaptive glass. It takes its color from the blurred backdrop
+  instead of a fixed palette: a light backdrop lifts to a cool pearl near-white,
+  a dark backdrop deepens into translucent navy, and a colored backdrop keeps
+  and enriches its own hue under a gentle pearl glaze. Without a live renderer
+  it falls back to static cool pearl (light) or deep navy (dark). The
+  adaptation happens in the live shader, so it changes immediately as content
+  moves behind the surface.
 
 **Glass tint** controls the strength of the surface color. **Optical settings**
 adjust blur, refraction and rim visibility for the chosen preset. High contrast
 uses opaque surfaces.
 
 On dark and black backdrops the glass edge stays readable: dark themes raise
-the frame stroke contrast for every glass surface. Surfaces drawn through
-`Glass::paint`, `Glass::show` and the floating navigation additionally lift the
-rim sheen and add a fine all-around hairline. Light-theme edges keep their
-existing, quieter values.
+the frame stroke contrast for every glass surface and add a rim sheen with a
+fine all-around hairline to surfaces drawn through `Glass::paint`,
+`Glass::show`, the floating navigation and overlay transitions (dialog,
+sheet, popover, toast). Light-theme edges keep their existing, quieter values.
 
 The Showcase OpenGL renderer captures the visible region drawn so far in
 each frame, with padding for blur and refraction. When the region permits it,
