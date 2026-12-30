@@ -3,8 +3,12 @@
 All notable changes to this project will be documented in this file. The project
 is experimental until 1.0; APIs may change between releases.
 
-## Unreleased
+## [0.2.0] - 2026-12-30
 
+- Added adaptive layout helpers (`AdaptiveGrid`, `LayoutConstraints`), Relay
+  shared-element transitions, `SpringOverscroll` edge resistance, and the
+  expanded effects and motion APIs. The previous `SharedElement*` imports
+  remain valid.
 - Restored the four glass materials — Frost, Clear Frost, Soft Prism and Prism —
   with their original live backdrop optics, tint and rim treatments. The Glass
   studio compares all five with Bottom bar (default), Control, Toolbar and Menu
